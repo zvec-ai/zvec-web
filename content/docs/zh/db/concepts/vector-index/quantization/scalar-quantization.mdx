@@ -3,7 +3,7 @@ title: 标量量化（SQ）
 description: 配置 FP16、INT8、INT4 标量量化与随机旋转。
 ---
 
-import { CodeExampleLinkButton, PythonLinkButton, NodeJSLinkButton } from '@/components/LinkButton';
+import { CodeExampleLinkButton, PythonLinkButton, NodeJSLinkButton, JavaLinkButton } from '@/components/LinkButton';
 
 标量量化（Scalar Quantization，SQ）分别降低向量每个维度的表示精度。FP16 使用更紧凑的浮点表示，INT8 和 INT4 使用整数量化。与对子向量联合编码的[乘积量化（PQ）](../product-quantization/)不同，SQ 对每个维度独立编码。
 
@@ -33,6 +33,7 @@ import { CodeExampleLinkButton, PythonLinkButton, NodeJSLinkButton } from '@/com
   <CodeExampleLinkButton url="../../../../collections/create/schema/#hnsw-example" label="代码示例" />
   <PythonLinkButton url="/api-reference/python/schema/#zvec.model.schema.VectorSchema" label="Python API 参考" />
   <NodeJSLinkButton url="/api-reference/nodejs/interfaces/ZVecVectorSchema" label="Node.js API 参考" />
+  <JavaLinkButton url="/api-reference/java/org/zvec/binding/IndexParams.html#createHNSWQuantized(org.zvec.binding.MetricType,int,int,org.zvec.binding.QuantizeType)" label="Java API 参考" />
 </div>
 
 在传给 `VectorSchema.index_param` 的索引参数对象（如 `HnswIndexParam` 或 `IVFIndexParam`）中，将 `quantize_type` 设置为 `FP16`、`INT8` 或 `INT4`。SQ 是这类量化方法的统称，API 使用各具体类型的名称。
