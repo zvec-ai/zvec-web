@@ -36,6 +36,19 @@ zg --index \
   -g "!dist/**"
 ```
 
+## Embedding 并发
+
+在 `--index` 命令中使用 `--embedding-concurrency` 设置本次索引操作的并发：
+
+```bash
+zg --mode direct --index --embedding local/qwen3-embedding-0.6b \
+  --embedding-concurrency 2
+```
+
+此设置不会保存到工作区配置。`ZVEC_GREP_EMBEDDING_CONCURRENCY` 为索引构建和更新提供环境默认值，也作用于自动建索引与刷新。这些覆盖项不改变查询向量推理的并发。
+
+具体含义取决于模型后端。对 llama.cpp GGUF 模型，它在 CPU、Metal、CUDA 上都表示 context 上限，CPU 线程数另行配置。Server 请求还受启动容量限制。上限、优先级和内存行为见 [Embedding 模型](../embedding-models/#llamacpp-并发与-cpu-线程)。
+
 ## 保持索引更新
 
 已有索引会复用模型与文件选择设置：

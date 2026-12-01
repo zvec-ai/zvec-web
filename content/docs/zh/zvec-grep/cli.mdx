@@ -53,3 +53,5 @@ zg --version
 ```
 
 最常用的环境变量包括 `ZVEC_GREP_MODE`、`ZVEC_GREP_EMBEDDING`、`ZVEC_GREP_MODEL_CACHE` 和 `ZVEC_GREP_DEVICE`。完整列表及优先级请运行 `zg --help environment`。
+
+调整索引性能时，请查看 [Embedding 并发](../indexing/#embedding-并发)。GGUF 模型分别提供 [context 与 CPU 线程配置](../embedding-models/#llamacpp-并发与-cpu-线程)，以及固定的 [Server 执行容量](../server/#llamacpp-执行容量)。

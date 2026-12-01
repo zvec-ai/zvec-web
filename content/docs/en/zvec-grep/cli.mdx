@@ -53,3 +53,5 @@ zg --version
 ```
 
 The most frequently used environment settings are `ZVEC_GREP_MODE`, `ZVEC_GREP_EMBEDDING`, `ZVEC_GREP_MODEL_CACHE`, and `ZVEC_GREP_DEVICE`. Run `zg --help environment` for the complete list and precedence rules.
+
+For indexing performance, see [Embedding concurrency](../indexing/#embedding-concurrency). The GGUF models have separate [context and CPU-thread controls](../embedding-models/#llamacpp-concurrency-and-cpu-threads), including a fixed [Server execution capacity](../server/#llamacpp-execution-capacity).

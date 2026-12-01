@@ -46,6 +46,25 @@ zg --mode server "发布清单"
 
 `ZVEC_GREP_SERVER_URL` 用于指定 CLI 客户端连接的服务地址。
 
+## llama.cpp 执行容量
+
+对 Gemma 和 Qwen GGUF 模型，在 Server 启动前设置 `ZVEC_GREP_LLAMA_CONTEXT_PARALLELISM`。它默认为 `1`，限制所有 llama.cpp 模型和设备同时执行的 context 总数。`ZVEC_GREP_LLAMA_THREADS_PER_CONTEXT` 单独设置每个 context 的 CPU 计算线程数。
+
+```bash
+# 重启服务，设置四个执行名额，每个 context 使用两个 CPU 线程
+zg --server off
+ZVEC_GREP_LLAMA_CONTEXT_PARALLELISM=4 \
+  ZVEC_GREP_LLAMA_THREADS_PER_CONTEXT=2 zg --server on
+
+# 本次索引操作最多使用其中两个执行名额
+zg --mode server --index --embedding local/qwen3-embedding-0.6b \
+  --device cpu --embedding-concurrency 2
+```
+
+每个操作最多使用 `min(C, Server 容量)` 个 context，其他操作共享剩余容量。客户端 C 和 `ZVEC_GREP_EMBEDDING_CONCURRENCY` 都不能扩大这一容量或改变每 context 线程数；修改 Server 容量或线程配置后需要重启服务。同模型、缓存目录和设备的请求，即使 C 不同，也会复用模型 runtime。
+
+这是执行上限，不是全部驻留 context 数或内存占用的上限。不同已加载模型可以各自保留权重和缓冲区。Metal、CUDA 每个 context 使用一个 CPU 辅助线程。CPU 线程默认值见 [Embedding 模型](../embedding-models/#llamacpp-并发与-cpu-线程)，回收规则见 [KV 缓冲区回收](../embedding-models/#qwen-kv-缓冲区与空闲-context)。
+
 ## MCP 工具集
 
 `zg --server --stdio` 启动或复用后台服务，通过标准输入输出转发 MCP。默认的 `agent` 工具集只暴露 `zvec_grep_search`。在 `zg --install` 或 `zg --server` 中使用 `--mcp-toolset full`，还会暴露 `zvec_grep_rg`、`zvec_grep_index`、`zvec_grep_index_drop`、`zvec_grep_index_status` 和 `zvec_grep_server_status`。

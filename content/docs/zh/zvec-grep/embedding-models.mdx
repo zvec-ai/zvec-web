@@ -68,6 +68,40 @@ zg --config model set local/jina-embeddings-v2-base-code --device cpu
 
 `zg --index` 显式传入的 `--device` 和 `--model-cache` 会保存到工作区；搜索时传入这些参数则只影响本次查询及其刷新。
 
+### llama.cpp 并发与 CPU 线程
+
+GGUF 模型 `local/embeddinggemma-300m` 和 `local/qwen3-embedding-0.6b` 使用 llama.cpp。对这两个模型，索引并发 **C** 在 CPU、Metal、CUDA 上都表示单次操作最多使用多少个 context。每个 context 同时处理一条输入；C 不设置 CPU 线程数或 batch 大小。批次由内部管理，每个索引操作同时只提交一个 batch。
+
+| 模式 | Context 容量 | 请求 C 的作用 |
+| --- | --- | --- |
+| Direct | 按本次操作的 C 确定 | 最多 C 个 context 同时执行 |
+| Server | 启动时由 `ZVEC_GREP_LLAMA_CONTEXT_PARALLELISM` 固定，默认 `1` | 单次操作最多使用 `min(C, Server 容量)` 个 context；所有 llama.cpp 模型和设备共享 Server 执行上限 |
+
+llama.cpp 索引 C 按以下顺序取第一个已配置的值：显式 `--embedding-concurrency` / API `embeddingConcurrency`、`ZVEC_GREP_EMBEDDING_CONCURRENCY`、`ZVEC_GREP_LLAMA_CONTEXT_PARALLELISM`，均未设置时为 `1`。请使用正整数。Server 模式读取服务进程的环境默认值；客户端显式传入 C 可以改变自身操作的上限，无需重启服务，但不能扩大 Server 容量。
+
+`ZVEC_GREP_LLAMA_THREADS_PER_CONTEXT` 单独设置每个 context 的 CPU 计算线程数，对 Direct 和 Server 都有效。默认值为 `max(1, floor(可用逻辑 CPU 数 / 2 / context 容量))`。Metal、CUDA 每个 context 使用一个 CPU 辅助线程；CPU 线程覆盖项不用于调节 GPU 并发。
+
+```bash
+# Direct CPU 索引：最多两个 context，每个使用两个计算线程
+ZVEC_GREP_LLAMA_THREADS_PER_CONTEXT=2 \
+  zg --mode direct --index --embedding local/qwen3-embedding-0.6b \
+  --device cpu --embedding-concurrency 2
+```
+
+增加 context 可能提高内存占用，不保证吞吐更高。启动配置见[本地 Server](../server/#llamacpp-执行容量)，索引覆盖项的作用范围见[管理索引](../indexing/#embedding-并发)。
+
+### Qwen KV 缓冲区与空闲 context
+
+Qwen 按每条输入的 token 数分配 KV 缓冲区容量，包括前缀和特殊 token：向上取整到 2 的幂，最小 256、最大 8192 tokens。因此，短输入不必让每个新 context 都预留完整的 8192-token 容量。
+
+当容量和配置满足下一条输入时，Zvec-Grep 复用已有 context；不满足时才重建。每次推理前会清理上一条输入的 KV 状态，保留已分配的缓冲区；不会复用其他 fragment 的 KV 计算结果。
+
+某个 context worker 连续空闲 30 秒后，会释放其 context，包括 KV 和计算缓冲区。只要模型 runtime 仍被保留，模型权重和 worker 线程就仍可使用。下一条输入会重新创建 context。两个 GGUF 模型都采用这一空闲回收机制。
+
+<Callout type="info" title="长输入可能留下较大的常驻缓冲区">
+  后续短输入可以复用较大的 Qwen context，不会主动缩容。如果同一个 worker 持续收到输入且间隔不足 30 秒，大块缓冲区就可能一直保留。超时按每个 worker 的连续空闲时间计算，并非从最后一次长输入开始计时。Server context 容量限制同时执行的数量，不限制全部驻留 context、模型权重或总内存占用。
+</Callout>
+
 ### 更换本地模型
 
 已有索引沿用建索引时保存的模型。更换模型需要重建，仅更换设备则不需要。

@@ -68,6 +68,40 @@ Use `ZVEC_GREP_DEVICE` for a process-level override. Models are cached in `~/.zv
 
 Explicit `--device` and `--model-cache` options on `zg --index` are saved for the workspace. The same options on a search apply only to that query and its refresh.
 
+### llama.cpp concurrency and CPU threads
+
+The GGUF models `local/embeddinggemma-300m` and `local/qwen3-embedding-0.6b` use llama.cpp. For these models, indexing concurrency **C** means the maximum number of contexts an operation can use on CPU, Metal, or CUDA. Each context processes one input at a time; C does not set CPU threads or batch size. Batching is managed internally, with one batch in flight per indexing operation.
+
+| Mode | Context capacity | Effect of a request's C |
+| --- | --- | --- |
+| Direct | Sized from the operation's C | Up to C contexts execute concurrently |
+| Server | Fixed at startup by `ZVEC_GREP_LLAMA_CONTEXT_PARALLELISM`, default `1` | Up to `min(C, Server capacity)` contexts; all llama.cpp models and devices share the Server execution limit |
+
+For llama.cpp indexing, C uses the first configured value: explicit `--embedding-concurrency` / API `embeddingConcurrency`, then `ZVEC_GREP_EMBEDDING_CONCURRENCY`, then `ZVEC_GREP_LLAMA_CONTEXT_PARALLELISM`, otherwise `1`. Use positive integers. In Server mode, environment defaults come from the Server process; a client's explicit C can change its own operation's limit without restarting the Server, but cannot increase Server capacity.
+
+`ZVEC_GREP_LLAMA_THREADS_PER_CONTEXT` separately sets CPU computation threads per context in both modes. By default, it is `max(1, floor(available logical CPUs / 2 / context capacity))`. Metal and CUDA use one CPU helper thread per context; the CPU thread override does not tune their GPU concurrency.
+
+```bash
+# Direct CPU indexing: up to two contexts, two computation threads each
+ZVEC_GREP_LLAMA_THREADS_PER_CONTEXT=2 \
+  zg --mode direct --index --embedding local/qwen3-embedding-0.6b \
+  --device cpu --embedding-concurrency 2
+```
+
+More contexts can increase memory use and do not guarantee higher throughput. See [Local Server](../server/#llamacpp-execution-capacity) for startup settings and [Manage an Index](../indexing/#embedding-concurrency) for the scope of the indexing override.
+
+### Qwen KV buffers and idle contexts
+
+Qwen's KV buffer capacity is based on each input's token count, including prefixes and special tokens: rounded up to a power of two, with a minimum of 256 and a maximum of 8192 tokens. Short inputs therefore do not require every new context to reserve the full 8192-token capacity.
+
+Zvec-Grep reuses a context when its capacity and configuration fit the next input, and rebuilds it when they do not. It clears the previous input's KV state before inference while retaining the allocated buffer; it does not reuse another fragment's computed KV contents.
+
+After a context worker is continuously idle for 30 seconds, it releases its context, including KV and compute buffers. Model weights and the worker thread remain available while the model runtime is retained. The next input creates a context again. This idle reclamation applies to both GGUF models.
+
+<Callout type="info" title="Long inputs can leave larger buffers resident">
+  Short inputs can reuse a larger Qwen context without shrinking it. If the same worker keeps receiving inputs less than 30 seconds apart, the larger buffer can remain allocated. The timeout is measured per idle worker, not from the last long input. Server context capacity limits simultaneous execution; it does not cap all resident contexts, model weights, or total memory use.
+</Callout>
+
 ### Change a local model
 
 Existing indexes keep their stored model. Rebuild to change it; changing only the device does not require a rebuild.

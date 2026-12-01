@@ -46,6 +46,25 @@ zg --mode server "release checklist"
 
 `ZVEC_GREP_SERVER_URL` selects the service URL used by CLI clients.
 
+## llama.cpp execution capacity
+
+For the Gemma and Qwen GGUF models, set `ZVEC_GREP_LLAMA_CONTEXT_PARALLELISM` before starting the Server. It defaults to `1` and caps contexts executing at the same time across all llama.cpp models and devices. `ZVEC_GREP_LLAMA_THREADS_PER_CONTEXT` separately sets CPU computation threads per context.
+
+```bash
+# Restart with four execution slots and two CPU threads per context
+zg --server off
+ZVEC_GREP_LLAMA_CONTEXT_PARALLELISM=4 \
+  ZVEC_GREP_LLAMA_THREADS_PER_CONTEXT=2 zg --server on
+
+# This indexing operation can use at most two of those four slots
+zg --mode server --index --embedding local/qwen3-embedding-0.6b \
+  --device cpu --embedding-concurrency 2
+```
+
+Each operation uses at most `min(C, Server capacity)` contexts. Other operations share the remaining capacity. A client's C and `ZVEC_GREP_EMBEDDING_CONCURRENCY` cannot enlarge this capacity or change threads per context; changing Server capacity or thread settings requires a restart. Requests for the same model, cache directory, and device reuse the model runtime even when their C values differ.
+
+This is an execution limit, not a limit on every resident context or on memory. Different loaded models can retain their own weights and buffers. Metal and CUDA use one CPU helper thread per context. See [Embedding Models](../embedding-models/#llamacpp-concurrency-and-cpu-threads) for the CPU thread default and [KV buffer reclamation](../embedding-models/#qwen-kv-buffers-and-idle-contexts).
+
 ## MCP Toolsets
 
 `zg --server --stdio` starts or reuses the daemon and proxies MCP over stdin/stdout. The default `agent` toolset exposes only `zvec_grep_search`. Use `--mcp-toolset full` on `zg --install` or `zg --server` to also expose `zvec_grep_rg`, `zvec_grep_index`, `zvec_grep_index_drop`, `zvec_grep_index_status`, and `zvec_grep_server_status`.

@@ -36,6 +36,19 @@ zg --index \
   -g "!dist/**"
 ```
 
+## Embedding concurrency
+
+Use `--embedding-concurrency` with `--index` to set the concurrency for that indexing operation:
+
+```bash
+zg --mode direct --index --embedding local/qwen3-embedding-0.6b \
+  --embedding-concurrency 2
+```
+
+The setting is not saved in workspace configuration. `ZVEC_GREP_EMBEDDING_CONCURRENCY` provides an environment default for index builds and updates, including automatic indexing and refresh. These overrides do not change query-vector inference concurrency.
+
+The meaning depends on the backend. For llama.cpp GGUF models, it is a context limit on CPU, Metal, and CUDA, with CPU threads configured separately. Server requests remain bounded by startup capacity. See [Embedding Models](../embedding-models/#llamacpp-concurrency-and-cpu-threads) for limits, precedence, and memory behavior.
+
 ## Keep it current
 
 An existing index reuses its model and file-selection settings:
