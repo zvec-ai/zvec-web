@@ -29,6 +29,7 @@ Vue 和 Svelte 文件中的脚本代码也会尽可能使用结构化提取。
 | 内容 | 索引表示 |
 | --- | --- |
 | Markdown 与 MDX | 标题章节和面包屑 |
+| PDF | 按标题章节和段落组织原生文本，保留页码；不支持 OCR，表格和公式结构可能不完整 |
 | TXT、RST、HTML、XML | 纯文本切块 |
 | CSV、JSON、JSONC、TOML、YAML | 纯文本切块 |
 | 其他非二进制文件 | 纯文本回退 |
@@ -42,7 +43,7 @@ Ruby、Swift、Kotlin、C#、Scala、Shell、SQL 与 CSS 等其他代码，在�
 ## 当前跳过的内容
 
 <Callout type="warn" className="text-base">
-  PDF 与 Office 文件、压缩包、编译产物、音视频、数据库文件、空文件、根据扩展名或内容采样识别的二进制文件，以及超过大小限制的文件不会进入索引。
+  Office 文件、压缩包、编译产物、音视频、数据库文件、空文件、根据扩展名或内容采样识别的其他二进制文件，以及超过大小限制的文件不会进入索引。
 </Callout>
 
 使用 `zg --index --debug` 可以查看被跳过文件的数量和示例。通过 glob、文件类型、ignore 文件、深度和最大文件大小控制扫描范围。
