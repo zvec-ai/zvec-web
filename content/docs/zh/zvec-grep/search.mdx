@@ -66,7 +66,7 @@ CLI 索引搜索默认省略工作区新鲜度。加上 `--check-workspace` 后�
 
 `--refresh` 单独控制索引更新。Server 模式默认使用 `background`，direct 模式默认使用 `off`，显式指定 `background` 时也按 `off` 执行。需要等待刷新完成再搜索时，使用 `--refresh wait`。
 
-MCP 的 `zvec_grep_search` 默认开启 `checkWorkspace`。传入 `false` 可跳过检查。已知存在变化时仍会显示过期提示。没有已知变化时，响应直接从搜索结果或 `No matches.` 开始。
+MCP 的 `zvec_grep_search` 默认开启 `checkWorkspace`。daemon 从已有索引返回结果，依据 watcher 观察到的变化和命中文件的状态判断新鲜度，查询不会为此额外扫描工作区。有尚未同步的变化、查询期间观察到新变化，或命中项已过期时，返回 `freshness: possibly_stale`。watcher 正常运行、已完成核对且已知变化均已同步时，返回 `freshness: fresh`。watcher 未启动或仍待核对时，照常返回结果，省略无法确认的新鲜度和文件计数。设置 `checkWorkspace: false` 后仅报告已知变化。索引更新由 `autoUpdate` 和 `freshness: wait_for_fresh` 独立控制。
 
 ## 改善较弱的结果
 

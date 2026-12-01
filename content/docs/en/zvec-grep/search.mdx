@@ -66,7 +66,7 @@ CLI indexed searches omit workspace freshness by default. Add `--check-workspace
 
 `--refresh` controls index updates independently. Server mode defaults to `background` and direct mode defaults to `off` and treats `background` as `off`. Use `--refresh wait` to wait for the refresh before searching.
 
-MCP `zvec_grep_search` enables `checkWorkspace` by default. Set it to `false` to skip the check. Known drift still produces a freshness warning. With no known drift, the response starts with the search results or `No matches.`
+MCP `zvec_grep_search` enables `checkWorkspace` by default. The daemon searches the existing index and uses watcher events and the status of matching files to report freshness. Reporting adds no workspace scan to the query. Pending changes, changes observed during the search, or a stale hit produce `freshness: possibly_stale`. A running watcher that has completed reconciliation and synced all known changes can report `freshness: fresh`. If watcher coverage is missing or reconciliation is pending, the daemon returns the results and omits unconfirmed freshness and file counts. Set `checkWorkspace: false` to show only known drift. `autoUpdate` and `freshness: wait_for_fresh` control index updates independently.
 
 ## Improve Weak Results
 
