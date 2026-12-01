@@ -29,6 +29,7 @@ In PHP files, template markup and top-level statements outside declarations stay
 | Content | Indexed representation |
 | --- | --- |
 | Markdown and MDX | Heading sections and breadcrumbs |
+| PDF | Native text organized into heading sections and paragraphs, with page locations; no OCR; table and formula structure may be incomplete |
 | TXT, RST, HTML, XML | Plain-text chunks |
 | CSV, JSON, JSONC, TOML, YAML | Plain-text chunks |
 | Other non-binary files | Plain-text fallback |
@@ -42,7 +43,7 @@ Images are not indexed. Explicitly including GIF, JPEG, PNG, or WebP files, or s
 ## Content currently skipped
 
 <Callout type="warn" className="text-base">
-  PDF and Office files, archives, compiled artifacts, audio, video, database files, empty files, binaries detected by extension or content sampling, and files above the configured size limit are not indexed.
+  Office files, archives, compiled artifacts, audio, video, database files, empty files, other binaries detected by extension or content sampling, and files above the configured size limit are not indexed.
 </Callout>
 
 Use `zg --index --debug` to inspect skipped-file counts and samples. Scope discovery with `--glob`, file types, ignore files, depth, and maximum file size.
