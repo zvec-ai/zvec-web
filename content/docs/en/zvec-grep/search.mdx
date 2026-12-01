@@ -57,11 +57,16 @@ zg "plugin lifecycle" -g "src/**" -g "!src/generated/**" -t ts
 | `--limit <n>` | Maximum results per query group |
 | `--preview none\|short\|full\|detail` | Source previews; `detail` adds metadata, outlines, and file grouping |
 | `--debug` / `--trace` | Query and per-hit diagnostics |
-| `--refresh background\|wait\|off` | Index freshness policy |
+| `--refresh background\|wait\|off` | Choose when to refresh the index |
+| `--check-workspace` | Check workspace freshness and report it on stderr (direct or auto mode) |
 
 Output defaults to `--preview short` in terminals, pipes, and redirected files. `full` includes all available content of each retrieved item; it does not fetch an entire file.
 
-Indexed results report `fresh` or `possibly_stale`. Refresh defaults to `background` in server mode and `off` in direct mode; direct mode cannot refresh in the background. Use `--refresh wait` when changes must be indexed before searching.
+CLI indexed searches omit workspace freshness by default. Add `--check-workspace` to compare the workspace with the index used for the query, including files outside the results. The CLI prints `status: fresh` or `status: possibly_stale` on stderr. With this option, `auto` uses direct mode. For an explicit `server` query, switch to `--mode direct` to run the check.
+
+`--refresh` controls index updates independently. Server mode defaults to `background` and direct mode defaults to `off` and treats `background` as `off`. Use `--refresh wait` to wait for the refresh before searching.
+
+MCP `zvec_grep_search` enables `checkWorkspace` by default. Set it to `false` to skip the check. Known drift still produces a freshness warning. With no known drift, the response starts with the search results or `No matches.`
 
 ## Improve Weak Results
 
