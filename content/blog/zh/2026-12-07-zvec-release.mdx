@@ -7,7 +7,7 @@ description: "过滤提速、向量加速、搜索体验与内存优化，让本
 
 > **版本亮点：** Zvec v0.9.0 围绕**过滤提速、向量加速、搜索体验和内存优化**继续升级：范围筛选与逐候选过滤双线提速，只读向量查询减少额外开销，代码与中文搜索更好用，索引构建和数据读取更省内存。同时，DiskANN、RaBitQ 覆盖更多平台，Python 与 C API 的检索配置也更加完整。
 
-本文汇总 v0.8.1 的更新，以及截至 2026-12-07 此后合入主线的 42 个提交，包含 [#918](https://github.com/alibaba/zvec/pull/918)。**部分能力与优化已随 v0.8.1 发布**，下文一并介绍这一阶段的进展，并注明版本归属。
+完整变更请查看 [GitHub Release Notes](https://github.com/alibaba/zvec/releases/tag/v0.9.0)。
 
 ---
 
@@ -23,12 +23,12 @@ description: "过滤提速、向量加速、搜索体验与内存优化，让本
 
 开发阶段在 macOS ARM64 上，对 72 组数据场景、每组 1,000 万条记录进行对照测试：
 
-| 查询范围 | 案例数 | 几何平均加速倍数 |
-| --- | ---: | ---: |
-| 全部范围查询 | 1,008 | 3.53× |
-| 其中使用累计前缀的查询 | 675 | 5.86× |
+| 查询范围        | 案例数   | 几何平均加速倍数 |
+| ----------- | -----:| --------:|
+| 全部范围查询      | 1,008 | 3.53×    |
+| 其中使用累计前缀的查询 | 675   | 5.86×    |
 
-**前缀缓存路径接近 6 倍的收益**，来自该开发版本相对当时主线的数值索引测试，包含缓存和合并优化，不是全部 Filter 查询的统一提升。缓存也会增加索引空间、内存和整理时间；已有索引重开时可以补建缓存，无法使用时仍走扫描路径。见 [#938](https://github.com/alibaba/zvec/pull/938) 及[完整基准报告](https://github.com/alibaba/zvec/blob/d1fb1be51f6e060b5e604ee10341dc6c98e038fd/benchmarks/inverted/numeric_cases/example-report.md)。
+更详细数据可以参见 [#938](https://github.com/alibaba/zvec/pull/938) 及[完整基准报告](https://github.com/alibaba/zvec/blob/d1fb1be51f6e060b5e604ee10341dc6c98e038fd/benchmarks/inverted/numeric_cases/example-report.md)。
 
 ### 字段读取：零拷贝正排视图减少加锁
 
@@ -36,10 +36,10 @@ description: "过滤提速、向量加速、搜索体验与内存优化，让本
 
 在 Linux 上，100 万条记录、62 维 HNSW / COSINE / INT8、过滤条件命中约一半文档的测试中，无删除记录时：
 
-| 指标 | 使用视图前 | 使用视图后 |
-| --- | ---: | ---: |
-| 8 客户端 QPS | 546.0 | 638.6（+16.9%） |
-| P99 延迟 | 15.94 ms | 13.66 ms |
+| 指标        | 使用视图前    | 使用视图后         |
+| --------- | --------:| -------------:|
+| 8 客户端 QPS | 546.0    | 638.6（+16.9%） |
+| P99 延迟    | 15.94 ms | 13.66 ms      |
 
 单客户端 QPS 提升 **16.7%**。测试使用 Xeon Platinum 8369B、查询线程池 8、Top-21，取五轮热查询中位数；这是视图准备时机最终调整前的同版本开关对照。有 10% 删除记录时，8 客户端吞吐基本不变。见 [#905](https://github.com/alibaba/zvec/pull/905)。
 
@@ -53,14 +53,14 @@ v0.9.0 新增 **Arrow 行表达式解释器**，提前准备过滤条件，查�
 
 在 1,000 万条记录、62 维 HNSW / COSINE / INT8 的 Python 查询测试中，时间条件命中约 75% 的文档，相对原 Arrow 逐候选过滤：
 
-| 平台 | 单客户端 QPS | 8 客户端 QPS |
-| --- | ---: | ---: |
-| Linux | 145.0 → 400.3（2.76×） | 650.9 → 2,412.6（3.71×） |
+| 平台    | 单客户端 QPS               | 8 客户端 QPS              |
+| ----- | ----------------------:| ----------------------:|
+| Linux | 145.0 → 400.3（2.76×）   | 650.9 → 2,412.6（3.71×） |
 | macOS | 533.9 → 1,739.2（3.26×） | 935.1 → 9,072.4（9.70×） |
 
 测试使用 Top-21、`ef=300`，返回三个标量字段，并显式选择逐候选过滤；Linux 为 Xeon E5-2682 v4、4 核 8 线程，macOS 为 Apple M5 Pro。结果针对解释器支持的、已落盘 IPC 数据上的逐候选过滤。见 [#925](https://github.com/alibaba/zvec/pull/925)。
 
-**视图减少字段读取开销，解释器减少条件判断开销。** 两者共同改善逐候选过滤，但正排视图也是解释器的基础，测试倍数不能直接相乘。
+视图减少字段读取开销，解释器减少条件判断开销。 两者共同改善逐候选过滤。
 
 ---
 
@@ -70,9 +70,7 @@ v0.9.0 新增 **Arrow 行表达式解释器**，提前准备过滤条件，查�
 
 ### 只读 HNSW / Vamana：SIFT 查询吞吐翻倍
 
-只需要文档 ID 和分数时，符合条件的 HNSW、Vamana 查询可以绕过通用查询流程，并批量获取主键。普通 **`Collection.query()`** 即可使用，无需切换到内部 ID 接口。
-
-SIFT1M、Top-10 的单核 Python 测试中，QPS 从 **7,538 提升到 16,130（+114.0%）**，数据来自 GCC 14 构建的六轮交错对照。
+只需要文档 ID 和分数时，符合条件的 HNSW、Vamana 查询可以绕过通用查询流程，并批量获取主键。SIFT1M、Top-10 的单核 Python 测试中，QPS 从 **7,538 提升到 16,130（+114.0%）**，数据来自 GCC 14 构建的六轮交错对照。
 
 快路径要求集合以只读方式打开，查询不带过滤、不返回额外字段或向量，并满足单分段等内部条件；不符合时自动走原路径。有标量字段但只需要 ID 和分数时，应显式设置 `output_fields=[]`。见 [#933](https://github.com/alibaba/zvec/pull/933)。
 
@@ -131,11 +129,11 @@ Apple M3 Pro 上的 DuRetrieval 测试包含约 10 万篇文档、2,000 条 OR /
 
 在 macOS ARM64、10 万条 768 维 FP32 向量的相关测试中：
 
-| 构建场景 | 峰值进程内存：优化前 → 后 | 降幅 |
-| --- | ---: | ---: |
+| 构建场景                | 峰值进程内存：优化前 → 后        | 降幅    |
+| ------------------- | ---------------------:| -----:|
 | DiskANN：Python 创建索引 | 1,042.50 → 648.42 MiB | 37.8% |
-| IVF：原生 C++ 构建 | 622.36 → 331.27 MiB | 46.8% |
-| HNSW：Python 首次建图 | 680.58 → 386.44 MiB | 43.2% |
+| IVF：原生 C++ 构建       | 622.36 → 331.27 MiB   | 46.8% |
+| HNSW：Python 首次建图    | 680.58 → 386.44 MiB   | 43.2% |
 
 这些结果表明，**特定建索引场景的峰值内存可降低约四至五成**。各行来自不同 PR 的独立对照，IVF 测试不包含 Python 和数据库层开销，不能视为统一基准或相加的收益；减少内存也不一定加快构建，例如所测 HNSW 首次建图耗时增加约 3.6%。
 
@@ -188,14 +186,14 @@ v0.8.1 已补齐 **DiskANN 的 Intel Mac 和 Windows ARM64 支持**，使磁盘�
 
 为统一 Python、C/C++ 和 DB / core 的行为，本版本调整了部分默认值：
 
-| 参数入口 | 原默认值 | 新默认值 |
-| --- | ---: | ---: |
-| Python IVF `n_list` | 10 | 1,024 |
-| Python Invert `enable_range_optimization` | `False` | `True` |
-| Core DiskANN 构建 `list_size` | 200 | 50 |
-| Core DiskANN 构建 `pq_chunk_num` | 16 | 0（自动选择） |
-| Core DiskANN 查询 `list_size` | 200 | 300 |
-| DB DiskANN 精排 `scale_factor` | 0 | 10 |
+| 参数入口                                      | 原默认值    | 新默认值    |
+| ----------------------------------------- | -------:| -------:|
+| Python IVF `n_list`                       | 10      | 1,024   |
+| Python Invert `enable_range_optimization` | `False` | `True`  |
+| Core DiskANN 构建 `list_size`               | 200     | 50      |
+| Core DiskANN 构建 `pq_chunk_num`            | 16      | 0（自动选择） |
+| Core DiskANN 查询 `list_size`               | 200     | 300     |
+| DB DiskANN 精排 `scale_factor`              | 0       | 10      |
 
 Python IVF 默认 `nprobe` 仍为 10，应结合新的列表数复测召回与延迟。DiskANN 精排默认仍关闭；开启且未指定倍率时，会准备 `10 × topk` 个候选，可能增加查询成本。未量化的稠密 HNSW、IVF、DiskANN 字段不支持精排。需要保持已有调优结果时，建议显式传参。
 
@@ -209,8 +207,6 @@ Python IVF 默认 `nprobe` 仍为 10，应结合新的列表数复测召回与�
 - **旋转 INT8 / INT4**：升级不会自动修复此前已损坏的索引，应先备份，再重建受影响索引；修复后的多分段 Optimize 可能比原先更耗时。
 - **PQ 内积分数**：现有索引无需重建，但依赖旧分数阈值的应用应复核设置。
 
-维护数据时，应预留整理时间和磁盘空间，并处理新版暴露的写入或关闭错误。自行构建 benchmark 时，使用 **`BUILD_BENCHMARKS=ON`**，替代原 `BUILD_TOOLS`。见 [#908](https://github.com/alibaba/zvec/pull/908)、[#961](https://github.com/alibaba/zvec/pull/961)。
 
-Turbo RaBitQ 量化器接入已由 [#958](https://github.com/alibaba/zvec/pull/958) 回退，**不属于本版本新增能力**，共享 FHT 旋转优化仍保留。使用过该实验接入的中间主线构建时，应备份原始数据，不要假定实验索引可直接升级。
 
-本文性能数字来自关联 PR 作者的测试，本次未重新运行。各项测试的数据集、硬件和基线不同，不能相加或相乘，也不代表整个版本的统一收益。完整变更见 [v0.8.0 至本稿主线快照](https://github.com/alibaba/zvec/compare/v0.8.0...d1fb1be51f6e060b5e604ee10341dc6c98e038fd)，已发布部分见 [v0.8.1 Release Notes](https://github.com/alibaba/zvec/releases/tag/v0.8.1)。
+完整变更与关联 PR 可查看 [v0.9.0 Release Notes](https://github.com/alibaba/zvec/releases/tag/v0.9.0)。

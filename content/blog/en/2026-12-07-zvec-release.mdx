@@ -7,7 +7,7 @@ description: "Faster filtering and vector queries, better code and Chinese searc
 
 > **Release highlights** — Zvec v0.9.0 improves **filtering, vector search, full-text search, and memory use**. Range filters and per-candidate filters both run faster. Read-only vector queries do less work. Code and Chinese text are easier to search, and index builds and document reads use less memory. DiskANN and RaBitQ run on more platforms, and Python and the C API offer more ways to configure retrieval.
 
-This article covers the v0.8.1 updates and the 42 commits merged into main since then through December 7, 2026, including [#918](https://github.com/alibaba/zvec/pull/918). Features and improvements that shipped in v0.8.1 are marked below.
+For the full list of changes, see the [GitHub release notes](https://github.com/alibaba/zvec/releases/tag/v0.9.0).
 
 ---
 
@@ -28,7 +28,7 @@ A development benchmark ran 72 data scenarios with 10 million records each on ma
 | All range queries | 1,008 | 3.53× |
 | Queries using cumulative prefixes | 675 | 5.86× |
 
-The **5.86× speedup** applies to the prefix-cache cases in this numeric-index benchmark. It includes both cache and merge improvements and uses main at the time of development as the baseline. The cache increases index size, memory use, and maintenance time. Zvec can build the cache when reopening an existing index and falls back to scanning when the cache is unavailable. See [#938](https://github.com/alibaba/zvec/pull/938) and the [full benchmark report](https://github.com/alibaba/zvec/blob/d1fb1be51f6e060b5e604ee10341dc6c98e038fd/benchmarks/inverted/numeric_cases/example-report.md).
+For more details, see [#938](https://github.com/alibaba/zvec/pull/938) and the [full benchmark report](https://github.com/alibaba/zvec/blob/d1fb1be51f6e060b5e604ee10341dc6c98e038fd/benchmarks/inverted/numeric_cases/example-report.md).
 
 ### Zero-Copy Forward-Index Views for Field Reads
 
@@ -60,7 +60,7 @@ A Python benchmark used 10 million records, 62-dimensional vectors, and HNSW wit
 
 The tests used Top-21 and `ef=300`, returned three scalar fields, and explicitly selected per-candidate filtering. The Linux machine had a Xeon E5-2682 v4 with four cores and eight threads. The macOS machine used an Apple M5 Pro. These results apply to expressions supported by the interpreter on persisted Arrow IPC data. See [#925](https://github.com/alibaba/zvec/pull/925).
 
-**Views reduce the cost of reading fields, and the interpreter reduces the cost of evaluating conditions.** The interpreter uses the views, so multiplying their benchmark gains would count some of the same work twice.
+Views reduce the cost of reading fields, and the interpreter reduces the cost of evaluating conditions. Together, they speed up per-candidate filtering.
 
 ---
 
@@ -70,9 +70,7 @@ This release shortens the path for returning read-only query results, improves I
 
 ### Read-Only HNSW and Vamana More Than Double SIFT Query Throughput
 
-When an eligible query needs only document IDs and scores, HNSW and Vamana can bypass the generic query path and look up primary keys in batches. The standard **`Collection.query()`** API uses this path automatically.
-
-In a single-core Python benchmark on SIFT1M with Top-10, throughput increased from **7,538 to 16,130 QPS (+114.0%)** across six interleaved runs on a GCC 14 build.
+When an eligible query needs only document IDs and scores, HNSW and Vamana can bypass the generic query path and look up primary keys in batches. In a single-core Python benchmark on SIFT1M with Top-10, throughput increased from **7,538 to 16,130 QPS (+114.0%)** across six interleaved runs on a GCC 14 build.
 
 The fast path requires a read-only collection, a query without filters, and results without additional fields or vectors. Internal eligibility conditions also apply, such as having a single segment. Other queries automatically use the existing path. If the collection has scalar fields and you only need IDs and scores, explicitly set `output_fields=[]`. See [#933](https://github.com/alibaba/zvec/pull/933).
 
@@ -207,8 +205,4 @@ Parameter validation is also stricter. The new DiskANN query parameters can load
 - **Rotated INT8 / INT4.** Back up and rebuild indexes that were corrupted by the old Optimize behavior. Multi-segment Optimize may take longer after this fix.
 - **PQ inner-product scores.** Existing indexes require no rebuild. Review application thresholds that depend on the previous scores.
 
-Allow time and disk space for maintenance, and handle write or close errors reported by the new version. For local benchmark builds, use **`BUILD_BENCHMARKS=ON`** in place of `BUILD_TOOLS`. See [#908](https://github.com/alibaba/zvec/pull/908) and [#961](https://github.com/alibaba/zvec/pull/961).
-
-The experimental Turbo RaBitQ quantizer integration was reverted in [#958](https://github.com/alibaba/zvec/pull/958). The shared FHT rotation optimization remains in this release. If you used an intermediate main-branch build with the experimental integration, back up the original data and check index compatibility before upgrading.
-
-Performance figures come from tests run by the linked PR authors. The benchmarks use different datasets, hardware, and baselines, so read each result in its own context. See the [changes from v0.8.0 to the main-branch snapshot covered here](https://github.com/alibaba/zvec/compare/v0.8.0...d1fb1be51f6e060b5e604ee10341dc6c98e038fd) and the [v0.8.1 release notes](https://github.com/alibaba/zvec/releases/tag/v0.8.1).
+For the complete changelog and related pull requests, see the [v0.9.0 release notes](https://github.com/alibaba/zvec/releases/tag/v0.9.0).
