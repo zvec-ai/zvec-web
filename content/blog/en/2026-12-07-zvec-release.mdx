@@ -1,0 +1,214 @@
+---
+title: "Announcing Zvec v0.9.0"
+date: "2026-12-07"
+image: /img/blog/2026-12-07-zvec-release/header.png
+description: "Faster filtering and vector queries, better code and Chinese search, and lower memory use for local retrieval"
+---
+
+> **Release highlights** — Zvec v0.9.0 improves **filtering, vector search, full-text search, and memory use**. Range filters and per-candidate filters both run faster. Read-only vector queries do less work. Code and Chinese text are easier to search, and index builds and document reads use less memory. DiskANN and RaBitQ run on more platforms, and Python and the C API offer more ways to configure retrieval.
+
+This article covers the v0.8.1 updates and the 42 commits merged into main since then through December 7, 2026, including [#918](https://github.com/alibaba/zvec/pull/918). Features and improvements that shipped in v0.8.1 are marked below.
+
+---
+
+## Filter Performance
+
+A search for similar documents published in the past month needs to score similarity and check publication dates. This update speeds up both ways to apply that date filter. Zvec can use an index to select documents before vector search, or check each candidate during the search. Both paths now spend less time on repeated reads, lock acquisition, or condition evaluation.
+
+These optimizations primarily apply to **sealed segments**, which have been persisted and no longer accept appends. Sealed segments continue to serve queries while new data goes into other segments in the same collection.
+
+### Cumulative Prefix Bitmaps for Range Filters
+
+Queries over ranges such as dates or prices previously could require reading and merging many index entries. Zvec now caches cumulative bitmaps of the documents that fall before selected boundaries. Queries reuse those bitmaps and process only the differences near their own boundaries. The index merge operation is also faster.
+
+A development benchmark ran 72 data scenarios with 10 million records each on macOS ARM64.
+
+| Range queries | Cases | Geometric mean speedup |
+| --- | ---: | ---: |
+| All range queries | 1,008 | 3.53× |
+| Queries using cumulative prefixes | 675 | 5.86× |
+
+The **5.86× speedup** applies to the prefix-cache cases in this numeric-index benchmark. It includes both cache and merge improvements and uses main at the time of development as the baseline. The cache increases index size, memory use, and maintenance time. Zvec can build the cache when reopening an existing index and falls back to scanning when the cache is unavailable. See [#938](https://github.com/alibaba/zvec/pull/938) and the [full benchmark report](https://github.com/alibaba/zvec/blob/d1fb1be51f6e060b5e604ee10341dc6c98e038fd/benchmarks/inverted/numeric_cases/example-report.md).
+
+### Zero-Copy Forward-Index Views for Field Reads
+
+Per-candidate filtering starts by reading fields such as dates or categories. New **zero-copy forward-index views** access the existing field data in memory, avoiding repeated segment read locks and field lookups for every candidate. The referenced data stays valid throughout the query, including when the index switches during execution.
+
+On Linux, a benchmark used 1 million records, 62-dimensional vectors, and HNSW with cosine similarity and INT8 quantization. The filter matched about half the documents. With zero deletions, the results were:
+
+| Metric | View disabled | View enabled |
+| --- | ---: | ---: |
+| QPS with 8 clients | 546.0 | 638.6 (+16.9%) |
+| P99 latency | 15.94 ms | 13.66 ms |
+
+Single-client QPS rose **16.7%**. The test used a Xeon Platinum 8369B, an eight-thread query pool, and Top-21, and reports the median of five warm runs. The comparison toggled views within the same version, before the final adjustment to when views are prepared. With 10% deleted records, throughput with eight clients was essentially unchanged. See [#905](https://github.com/alibaba/zvec/pull/905).
+
+The views apply to persisted Arrow IPC data. Data in segments still accepting writes and Parquet data use the existing path.
+
+### Arrow Row Expression Interpreter for Filter Evaluation
+
+After reading a field, Zvec evaluates the filter condition. The previous path ran the generic expression execution pipeline for every candidate, adding overhead as the candidate set grew or conditions became more complex.
+
+The **Arrow row expression interpreter** introduced in v0.9.0 prepares filter conditions in advance and evaluates them directly against the fields at query time. This reduces temporary objects and repeated work. It handles common comparisons, AND / OR, null checks, `IN` / `NOT IN`, and some `LIKE` expressions. Unsupported expressions automatically use the existing implementation, with the same query syntax.
+
+A Python benchmark used 10 million records, 62-dimensional vectors, and HNSW with cosine similarity and INT8 quantization. Its time filter matched about 75% of the documents. Compared with the previous Arrow per-candidate filtering path:
+
+| Platform | Single-client QPS | QPS with 8 clients |
+| --- | ---: | ---: |
+| Linux | 145.0 → 400.3 (2.76×) | 650.9 → 2,412.6 (3.71×) |
+| macOS | 533.9 → 1,739.2 (3.26×) | 935.1 → 9,072.4 (9.70×) |
+
+The tests used Top-21 and `ef=300`, returned three scalar fields, and explicitly selected per-candidate filtering. The Linux machine had a Xeon E5-2682 v4 with four cores and eight threads. The macOS machine used an Apple M5 Pro. These results apply to expressions supported by the interpreter on persisted Arrow IPC data. See [#925](https://github.com/alibaba/zvec/pull/925).
+
+**Views reduce the cost of reading fields, and the interpreter reduces the cost of evaluating conditions.** The interpreter uses the views, so multiplying their benchmark gains would count some of the same work twice.
+
+---
+
+## Faster Vector Search and Graph Indexing
+
+This release shortens the path for returning read-only query results, improves IVF data access, and lowers the cost of managing candidates during graph search.
+
+### Read-Only HNSW and Vamana More Than Double SIFT Query Throughput
+
+When an eligible query needs only document IDs and scores, HNSW and Vamana can bypass the generic query path and look up primary keys in batches. The standard **`Collection.query()`** API uses this path automatically.
+
+In a single-core Python benchmark on SIFT1M with Top-10, throughput increased from **7,538 to 16,130 QPS (+114.0%)** across six interleaved runs on a GCC 14 build.
+
+The fast path requires a read-only collection, a query without filters, and results without additional fields or vectors. Internal eligibility conditions also apply, such as having a single segment. Other queries automatically use the existing path. If the collection has scalar fields and you only need IDs and scores, explicitly set `output_fields=[]`. See [#933](https://github.com/alibaba/zvec/pull/933).
+
+### IVF Reuses Buffers and Prefetches Vectors
+
+IVF reuses query buffers and prefetches the vectors it will need next, reducing allocation and wait time.
+
+Compared with v0.8.1, a benchmark with 1 million 768-dimensional FP32 vectors and cosine similarity improved from **84.78 to 138.19 QPS (+63.0%)**. P99 latency fell from **20.046 ms to 9.653 ms**, and Recall@10 remained **96.45%**.
+
+The benchmark used Linux ARM64, one query thread, 160 cluster centers, `nprobe=12`, and Top-10. The entire index was resident in memory, so the benchmark excludes cold-cache behavior and disk reads. See [#897](https://github.com/alibaba/zvec/pull/897).
+
+### Graph Search and Distance Computation
+
+HNSW and Vamana use SIMD to maintain search candidates in batches. Vamana also reduces repeated parameter processing and neighbor lookups. In a Top-10 SIFT100K benchmark on Apple M5 Pro, Vamana latency fell **7.2%–13.8%** across the configurations tested. With `ef=256`, latency fell from **164.50 µs to 141.74 µs**, with identical result order and recall.
+
+The new candidate pool applies to eligible unfiltered queries using AVX-512 or a single-architecture build for macOS on Apple Silicon. Other cases use the existing implementation. The figures above come from the Vamana benchmark on Apple Silicon. See [#962](https://github.com/alibaba/zvec/pull/962) and [#932](https://github.com/alibaba/zvec/pull/932).
+
+**v0.8.1 optimized Flat batch queries, HNSW builds, and FP16 distance computation, and added ARM NEON batch distance kernels.** Subsequent updates improve the legacy IVF compute path, some FP16 and Uniform UINT4 kernels, and the AVX-512 FHT rotation used by both Turbo and the existing RaBitQ implementation. See [#862](https://github.com/alibaba/zvec/pull/862), [#871](https://github.com/alibaba/zvec/pull/871), [#856](https://github.com/alibaba/zvec/pull/856), [#890](https://github.com/alibaba/zvec/pull/890), [#930](https://github.com/alibaba/zvec/pull/930), and [#951](https://github.com/alibaba/zvec/pull/951).
+
+---
+
+## Code and Chinese Full-Text Search
+
+### Search Code by Full Identifier or Component Word
+
+The optional **`code` token filter** recognizes camel case, acronyms, and underscores. For example, it emits `gethttpresponse`, `get`, `http`, and `response` for `getHTTP_response`. This lets users search code, API references, and technical documentation by either the full identifier or a component word.
+
+```python
+from zvec import FtsIndexParam
+
+fts_params = FtsIndexParam(
+    tokenizer_name="standard",
+    filters=["code", "lowercase"],
+)
+```
+
+Place **`code` before `lowercase`** to preserve case boundaries for splitting. The filter is off by default and supports term queries and `match_string`. Phrase expressions in `query_string` are currently unsupported. To enable it on an existing field, rebuild that field's full-text index. See [#940](https://github.com/alibaba/zvec/pull/940).
+
+### Lower Startup Cost and More Accurate Chinese Search
+
+The bundled Jieba dictionary is more compact and initializes on first use. In a single-document test on macOS ARM64, **the time from opening the collection to getting the first query result fell from 110.7 ms to 29.2 ms (74%)**. Moving some initialization into the first query makes that query itself slower, while repeated query times stay the same.
+
+In a separate Linux test, process RSS after 32 queries fell from **211.09 MiB to 150.54 MiB**. The startup optimization preserves tokenization results and requires no index rebuild. See [#929](https://github.com/alibaba/zvec/pull/929).
+
+Jieba now **skips whitespace-only tokens**. Previously, a document containing `hello world` could match `xyzzy plugh` simply because both contained a space. This release fixes that false match.
+
+A DuRetrieval benchmark on Apple M3 Pro used about 100,000 documents and 2,000 Top-10 queries with OR semantics. For the 108 queries that contained spaces, **P50 fell from 353 µs to 184.5 µs and P95 fell from 1,226 µs to 902 µs**. This change also corrects matching behavior, so the latency figures apply to this subset of queries. See the upgrade notes for existing Jieba indexes and [#918](https://github.com/alibaba/zvec/pull/918).
+
+---
+
+## Memory Optimizations from Index Builds to Query Results
+
+### Fewer Vector Copies During Index Builds
+
+An index can fit comfortably in memory while still exceeding that budget during construction. **v0.8.1 reduced vector copying and temporary storage during DiskANN and IVF builds and along some HNSW build paths**, making builds easier to complete in memory-constrained environments. See [#853](https://github.com/alibaba/zvec/pull/853), [#877](https://github.com/alibaba/zvec/pull/877), [#879](https://github.com/alibaba/zvec/pull/879), and [#880](https://github.com/alibaba/zvec/pull/880).
+
+The following macOS ARM64 benchmarks used 100,000 768-dimensional FP32 vectors.
+
+| Build scenario | Peak process memory before → after | Reduction |
+| --- | ---: | ---: |
+| DiskANN index creation from Python | 1,042.50 → 648.42 MiB | 37.8% |
+| Native C++ IVF build | 622.36 → 331.27 MiB | 46.8% |
+| First HNSW graph build from Python | 680.58 → 386.44 MiB | 43.2% |
+
+Peak memory fell by **roughly 40–50% in these build scenarios**. Each row comes from a separate PR benchmark. The IVF benchmark excludes Python and database-layer overhead, and the figures should be read independently. Build times can vary with the memory savings. The first HNSW graph build took about 3.6% longer in the benchmark.
+
+### Read Only the Fields a Query Returns
+
+When callers request IDs or a few fields, Zvec selects those columns before reading rows. This avoids copying large text fields only to discard them later. In a test that fetched only the primary key from a document with 256 KiB of text, **total Arrow allocations for one read fell from about 1 MiB to 2.25 KiB**. This measures temporary allocations for that read. See [#920](https://github.com/alibaba/zvec/pull/920).
+
+Non-vector `fetch()` now resolves primary keys in batches and groups document reads. Flat indexes with contiguous IDs skip an unnecessary mapping table. Dropping a quantized index also reclaims the original vector storage. See [#904](https://github.com/alibaba/zvec/pull/904), [#931](https://github.com/alibaba/zvec/pull/931), and [#927](https://github.com/alibaba/zvec/pull/927).
+
+### Runtime Memory Budgeting and Caching
+
+The shared memory budget now accounts for more caches and temporary buffers, and fixes issues with budget reclamation and cache consistency. DiskANN separates required read workspace from its page-cache budget, reducing read failures when the cache budget runs short. On macOS, the read path also reuses threads, adds bounded caching, and compresses metadata. See [#910](https://github.com/alibaba/zvec/pull/910), [#923](https://github.com/alibaba/zvec/pull/923), [#936](https://github.com/alibaba/zvec/pull/936), and [#893](https://github.com/alibaba/zvec/pull/893).
+
+**`memory_limit_mb` remains a soft budget.** Applications still need to budget for their own and system overhead. More complete accounting can reduce the amount of data that fits under the same setting. The new low-level RSS admission mechanism requires separate configuration.
+
+The storage layer also creates RocksDB column families in batches and consolidates more small files and pending records during maintenance, reducing the work required for later reads. Some maintenance operations take longer and require more writes and temporary disk space. Existing files undergo this consolidation when maintenance runs. See [#802](https://github.com/alibaba/zvec/pull/802) and [#945](https://github.com/alibaba/zvec/pull/945).
+
+---
+
+## Platform Support and Retrieval Features
+
+### DiskANN and RaBitQ on More Devices
+
+v0.8.1 added **DiskANN support for Intel Macs and Windows ARM64**, making disk-based indexes available on Linux, Windows, macOS, Android, and iOS. The same release expanded RaBitQ support to ARM64 on Linux, macOS, Android, and iOS, as well as Intel Macs. See [#832](https://github.com/alibaba/zvec/pull/832) and [#874](https://github.com/alibaba/zvec/pull/874).
+
+When a local index starts competing with your application or model for memory, DiskANN can keep most of the data on disk and read it on demand, reducing resident memory use. For platform benchmarks, Python examples, and tuning guidance, see [Zvec DiskANN cross-platform support](https://zvec.org/en/blog/2026-11-23-zvec-diskann-cross-platform/).
+
+### More Options for Compression, Grouping, and Query Configuration
+
+- **PQ compression.** HNSW and IVF support PQ4 / PQ8 and optional OPQ through training, querying, persistence, and subsequent updates. These give users more ways to tune storage costs and recall. Shipped in v0.8.1. See [#833](https://github.com/alibaba/zvec/pull/833).
+- **Grouped queries in the C API.** Native applications can run grouped vector queries and manage the results by a specified field. Shipped in v0.8.1. See [#845](https://github.com/alibaba/zvec/pull/845).
+- **Python segment sizing.** `CollectionSchema` adds `max_doc_count_per_segment`, which defaults to 10 million documents and can be set at creation. It limits the document count within each segment. Smaller segments may improve query parallelism but reduce throughput. See [#959](https://github.com/alibaba/zvec/pull/959).
+- **Python query parameters.** IVF exposes `radius` and `is_linear`. DiskANN exposes both of those plus `is_using_refiner` and `scale_factor`. See [#885](https://github.com/alibaba/zvec/pull/885).
+
+---
+
+## Stability and Upgrade Notes
+
+### Index, Storage, and Cross-Platform Fixes
+
+- **Indexing and scoring.** Fixes incorrect rebuilding of rotated INT8 / INT4 indexes during Optimize, invalid IVF cluster centers during training, and score and threshold handling for PQ inner product. See [#887](https://github.com/alibaba/zvec/pull/887), [#947](https://github.com/alibaba/zvec/pull/947), and [#935](https://github.com/alibaba/zvec/pull/935).
+- **Reads and persistence.** v0.8.1 fixed read-only close, WAL recovery, and reopening collections in writable mode. Later changes fix grouped queries, concurrent reads, and caching, and correctly report write failures when storage closes. See [#834](https://github.com/alibaba/zvec/pull/834), [#840](https://github.com/alibaba/zvec/pull/840), [#870](https://github.com/alibaba/zvec/pull/870), [#892](https://github.com/alibaba/zvec/pull/892), and [#926](https://github.com/alibaba/zvec/pull/926).
+- **Error handling and compatibility.** v0.8.1 fixed HNSW RaBitQ scoring, handling of missing external vectors, crashes after schema changes failed, and collection lock release. Later updates fix issues opening indexes across platforms, forwarding IVF parameters, and using unsupported CPU instructions. See [#851](https://github.com/alibaba/zvec/pull/851), [#861](https://github.com/alibaba/zvec/pull/861), [#822](https://github.com/alibaba/zvec/pull/822), [#859](https://github.com/alibaba/zvec/pull/859), [#827](https://github.com/alibaba/zvec/pull/827), [#896](https://github.com/alibaba/zvec/pull/896), and [#902](https://github.com/alibaba/zvec/pull/902).
+
+Build changes add Visual Studio 2026 validation, fix MSVC ARM64 tokenizer code generation, improve CMake policy compatibility, and pin the CMake version for iOS CI. See [#888](https://github.com/alibaba/zvec/pull/888), [#907](https://github.com/alibaba/zvec/pull/907), [#915](https://github.com/alibaba/zvec/pull/915), and [#919](https://github.com/alibaba/zvec/pull/919).
+
+### Review Changed Defaults Before Upgrading
+
+This release changes several defaults to align behavior across Python, C/C++, and the database and core layers.
+
+| Parameter | Previous default | New default |
+| --- | ---: | ---: |
+| Python IVF `n_list` | 10 | 1,024 |
+| Python Invert `enable_range_optimization` | `False` | `True` |
+| Core DiskANN build `list_size` | 200 | 50 |
+| Core DiskANN build `pq_chunk_num` | 16 | 0 (automatic) |
+| Core DiskANN query `list_size` | 200 | 300 |
+| Database DiskANN refinement `scale_factor` | 0 | 10 |
+
+Python IVF still defaults to `nprobe=10`. Recheck recall and latency with the new list count. DiskANN refinement remains off by default. If enabled without an explicit scale factor, it prepares `10 × topk` candidates, which can increase query costs. Refinement requires quantization for dense HNSW, IVF, and DiskANN fields. Pass the values explicitly to retain existing tuning.
+
+Parameter validation is also stricter. The new DiskANN query parameters can load older pickle states. Pickles written by the new version require the new version to load. See [#885](https://github.com/alibaba/zvec/pull/885).
+
+### Upgrade Steps for Existing Data and Indexes
+
+- **Read-only open.** Since v0.8.1, if a collection has WAL entries pending recovery, open and close it in writable mode before reopening it in read-only mode. See [#840](https://github.com/alibaba/zvec/pull/840).
+- **Existing Jieba indexes.** Upgrading the query side removes false OR matches caused by spaces. Rebuild affected full-text indexes to update phrase positions and BM25 document lengths. The startup optimization requires no rebuild.
+- **Enabling `code`.** When enabling the filter for existing fields, rebuild the corresponding full-text index and avoid phrase expressions for those fields for now.
+- **Rotated INT8 / INT4.** Back up and rebuild indexes that were corrupted by the old Optimize behavior. Multi-segment Optimize may take longer after this fix.
+- **PQ inner-product scores.** Existing indexes require no rebuild. Review application thresholds that depend on the previous scores.
+
+Allow time and disk space for maintenance, and handle write or close errors reported by the new version. For local benchmark builds, use **`BUILD_BENCHMARKS=ON`** in place of `BUILD_TOOLS`. See [#908](https://github.com/alibaba/zvec/pull/908) and [#961](https://github.com/alibaba/zvec/pull/961).
+
+The experimental Turbo RaBitQ quantizer integration was reverted in [#958](https://github.com/alibaba/zvec/pull/958). The shared FHT rotation optimization remains in this release. If you used an intermediate main-branch build with the experimental integration, back up the original data and check index compatibility before upgrading.
+
+Performance figures come from tests run by the linked PR authors. The benchmarks use different datasets, hardware, and baselines, so read each result in its own context. See the [changes from v0.8.0 to the main-branch snapshot covered here](https://github.com/alibaba/zvec/compare/v0.8.0...d1fb1be51f6e060b5e604ee10341dc6c98e038fd) and the [v0.8.1 release notes](https://github.com/alibaba/zvec/releases/tag/v0.8.1).
