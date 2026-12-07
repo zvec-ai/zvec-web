@@ -70,9 +70,9 @@ This release shortens the path for returning read-only query results, improves I
 
 ### Read-Only HNSW and Vamana More Than Double SIFT Query Throughput
 
-When an eligible query needs only document IDs and scores, HNSW and Vamana can bypass the generic query path and look up primary keys in batches. In a single-core Python benchmark on SIFT1M with Top-10, throughput increased from **7,538 to 16,130 QPS (+114.0%)** across six interleaved runs on a GCC 14 build.
+When an eligible query needs only document IDs and scores, HNSW and Vamana can bypass the generic query path and look up primary keys in batches. In a single-core Python benchmark on SIFT1M with `topk=10`, throughput increased from **7,538 to 16,130 QPS (+114.0%)**. The ANN-Benchmarks-style test used six interleaved comparison runs with Zvec built using GCC 14. See [#933](https://github.com/alibaba/zvec/pull/933).
 
-The fast path requires a read-only collection, a query without filters, and results without additional fields or vectors. Internal eligibility conditions also apply, such as having a single segment. Other queries automatically use the existing path. If the collection has scalar fields and you only need IDs and scores, explicitly set `output_fields=[]`. See [#933](https://github.com/alibaba/zvec/pull/933).
+The fast path requires a read-only collection, a query without filters, and results without additional fields or vectors. Internal eligibility conditions also apply, such as having a single segment. Other queries automatically use the existing path. If the collection has scalar fields and you only need IDs and scores, explicitly set `output_fields=[]`.
 
 ### IVF Reuses Buffers and Prefetches Vectors
 
