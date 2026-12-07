@@ -32,10 +32,12 @@ Zvec runs entirely in-process — no server, daemon, or external infrastructure 
   - [HNSW-RaBitQ Index](${SITE_URL}/en/docs/db/concepts/vector-index/hnsw-rabitq-index/)
   - [IVF Index](${SITE_URL}/en/docs/db/concepts/vector-index/ivf-index/)
   - [IVF-RaBitQ Index](${SITE_URL}/en/docs/db/concepts/vector-index/ivf-rabitq-index/)
+  - [Vamana Index (English)](${SITE_URL}/en/docs/db/concepts/vector-index/vamana-index/): In-memory graph, Python build and query parameters, and refinement
+  - [Vamana 索引（中文）](${SITE_URL}/zh/docs/db/concepts/vector-index/vamana-index/): 内存图索引、Python 构建与查询参数及精排
   - [DiskANN Index](${SITE_URL}/en/docs/db/concepts/vector-index/diskann-index/)
   - [Quantization](${SITE_URL}/en/docs/db/concepts/vector-index/quantization/)
-    - [Scalar Quantization (English)](${SITE_URL}/en/docs/db/concepts/vector-index/quantization/scalar-quantization/): FP16, INT8, INT4, and random rotation
-    - [标量量化（中文）](${SITE_URL}/zh/docs/db/concepts/vector-index/quantization/scalar-quantization/): FP16、INT8、INT4 与随机旋转
+    - [Scalar Quantization (English)](${SITE_URL}/en/docs/db/concepts/vector-index/quantization/scalar-quantization/): FP16, INT8, INT4, uniform UINT4/UINT7/UINT8, and random rotation for INT8/INT4
+    - [标量量化（中文）](${SITE_URL}/zh/docs/db/concepts/vector-index/quantization/scalar-quantization/): FP16、INT8、INT4、均匀 UINT4/UINT7/UINT8，以及 INT8/INT4 随机旋转
     - [Product Quantization (English)](${SITE_URL}/en/docs/db/concepts/vector-index/quantization/product-quantization/): PQ4/PQ8, OPQ, IVF FastScan, training, and refinement
     - [乘积量化（中文）](${SITE_URL}/zh/docs/db/concepts/vector-index/quantization/product-quantization/): PQ4/PQ8、OPQ、IVF FastScan、训练与精排
 - [Inverted Index](${SITE_URL}/en/docs/db/concepts/inverted-index/): Scalar field filtering

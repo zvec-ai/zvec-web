@@ -1,0 +1,88 @@
+---
+title: Vamana Index
+description: Configure Vamana, an in-memory graph index, with optional scalar quantization and query refinement in Python.
+---
+
+Vamana is a single-layer graph index for approximate nearest neighbor search. Zvec's **Vamana** index searches the graph in memory, whereas [DiskANN](../diskann-index/) uses a Vamana graph but reads graph and vector data from disk on demand. Evaluate Vamana alongside [HNSW](../hnsw-index/) when the index fits in memory and query latency matters.
+
+The Python examples and options below target Zvec v0.9.0.
+
+## Build Parameters
+
+Set `zvec.VamanaIndexParam` on the vector field. Vamana supports `IP` (default), `L2`, and `COSINE`. The uniform unsigned quantizers require `L2` and a dense `VECTOR_FP32` field.
+
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `max_degree` | `64` | Maximum number of outgoing neighbors per node. More edges can improve recall but increase graph size and build time. |
+| `search_list_size` | `100` | Candidate list size during graph construction. A larger list lets the builder consider more neighbors. |
+| `alpha` | `1.2` | Controls how aggressively graph edges are pruned. |
+| `two_pass_build` | `True` | Runs a second graph construction pass. Disabling it can save build time; check the effect on recall. |
+| `saturate_graph` | `False` | Fills remaining neighbor slots from available candidates after pruning when `alpha > 1`. |
+| `quantize_type` | `UNDEFINED` | Graph vector encoding. Use `FP16`, `INT8`, `INT4`, or one of the [uniform unsigned types](../quantization/scalar-quantization/), or leave quantization off. |
+| `use_contiguous_memory` | `False` | Uses a contiguous memory arena for the graph to improve locality. |
+
+## Query Parameters
+
+Pass `zvec.VamanaQueryParam` as `param` to `zvec.Query`. Start by tuning `ef_search` on representative queries before rebuilding the graph with different build parameters.
+
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `ef_search` | `200` | Search-time candidate list size. Increasing it usually improves recall at the cost of latency. |
+| `is_using_refiner` | `False` | Re-scores candidates from a quantized dense index with the Flat reference vectors. |
+| `scale_factor` | `0.0` | When refinement is enabled, `0.0` uses the larger of `topk` and `ef_search` as the candidate budget. A positive value sets the budget relative to `topk`, with at least `topk` candidates requested. |
+
+## Refinement and Flat Storage
+
+For quantized HNSW and Vamana, `flat_data_type` controls the physical representation of the Flat reference vectors separately from the graph's `quantize_type`. The logical field in `VectorSchema` remains `VECTOR_FP32`.
+
+- `DataType.VECTOR_FP32` (default) retains full-precision references.
+- `DataType.VECTOR_FP16` reduces reference precision and size. Choose it only if half precision is sufficient for refinement and vector retrieval.
+- `DataType.VECTOR_UINT8` stores one unsigned byte per dimension and supports only `L2`. To preserve values, use byte-valued data for both inserts and queries: integers in `[0, 255]`, even when passed as floats. Flat conversion truncates fractional values and clips out-of-range values; it does not scale embeddings to fit.
+
+Set `use_flat_contiguous_memory=True` to use contiguous storage for the references, independently of `use_contiguous_memory` for the graph. Reduced-precision Flat storage affects refinement scores and the vectors returned by `fetch()` or `query(include_vector=True)`. Uniform quantizers also learn from the stored reference values when the quantized graph is built.
+
+## Read-Only Queries
+
+If you only need IDs and scores, open the collection with `CollectionOption(read_only=True)` and query without a filter, with `output_fields=[]` and `include_vector=False`. Eligible single-segment HNSW and Vamana queries can use a faster path; other queries automatically use the general path.
+
+## Python Example
+
+This example uses the `UNIFORM_UINT4` graph and `VECTOR_UINT8` references from the ANN-Benchmarks adapter's SIFT configuration. For arbitrary FP32 embeddings, leave `flat_data_type` at its default rather than copying the byte storage setting.
+
+```python
+from tempfile import TemporaryDirectory
+
+import zvec
+
+index = zvec.VamanaIndexParam(
+    metric_type=zvec.MetricType.L2,
+    max_degree=48,
+    search_list_size=300,
+    alpha=1.5,
+    quantize_type=zvec.QuantizeType.UNIFORM_UINT4,
+    use_contiguous_memory=True,
+    flat_data_type=zvec.DataType.VECTOR_UINT8,
+    use_flat_contiguous_memory=True,
+)
+schema = zvec.CollectionSchema(
+    name="vamana_example",
+    vectors=zvec.VectorSchema("embedding", zvec.DataType.VECTOR_FP32, 32, index_param=index),
+)
+vectors = [[float((i * (d + 1) + d) % 256) for d in range(32)] for i in range(128)]
+
+with TemporaryDirectory() as directory:
+    collection = zvec.create_and_open(path=f"{directory}/vectors", schema=schema)
+    try:
+        collection.insert([zvec.Doc(id=str(i), vectors={"embedding": v}) for i, v in enumerate(vectors)])
+        collection.optimize()
+        query = zvec.Query(
+            "embedding",
+            vector=vectors[0],
+            param=zvec.VamanaQueryParam(ef_search=24, is_using_refiner=True, scale_factor=2.0),
+        )
+        hits = collection.query(query, topk=10, output_fields=[])
+    finally:
+        collection.close()
+```
+
+The [ANN-Benchmarks adapter](https://github.com/JalinWang/ann-benchmarks/tree/zvec-adapter-pr) also tests `UNIFORM_UINT7` without refinement for SIFT (labeled `UniformInt8` in its config), and per-vector `INT8` graph quantization with `VECTOR_FP16` references and optional refinement for GIST. These are dataset-specific configurations, not recommended defaults.

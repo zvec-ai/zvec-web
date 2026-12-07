@@ -1,6 +1,6 @@
 ---
 title: 标量量化（SQ）
-description: 配置 FP16、INT8、INT4 标量量化与随机旋转。
+description: 配置 FP16、INT8、INT4 或均匀 UINT4/UINT7/UINT8 标量量化。
 ---
 
 import { CodeExampleLinkButton, PythonLinkButton, NodeJSLinkButton } from '@/components/LinkButton';
@@ -26,6 +26,20 @@ import { CodeExampleLinkButton, PythonLinkButton, NodeJSLinkButton } from '@/com
 ### INT4（4 位整数量化）
 
 将 FP32 源向量转换为 4 位整数表示。与 INT8 相比，INT4 每个维度使用的位数更少，但可能引入更多量化误差。内存受限时可以考虑使用，并验证其对召回率和延迟的影响。
+
+## 均匀无符号量化
+
+在 Zvec Python v0.9.0 中，`UNIFORM_UINT4`、`UNIFORM_UINT7` 和 `UNIFORM_UINT8` 从索引分段的数据中学习共享量化范围，不同于按向量分别缩放的 `INT4` 和 `INT8`。它们**仅支持 HNSW 和 Vamana 上使用 `MetricType.L2` 的稠密 `VECTOR_FP32` 字段**，不支持随机旋转。
+
+| `QuantizeType` | 向量编码 |
+| --- | --- |
+| `UNIFORM_UINT4` | 16 个量化级别，每字节打包两个 4 位编码 |
+| `UNIFORM_UINT7` | 128 个量化级别，每维占一个字节 |
+| `UNIFORM_UINT8` | 256 个量化级别，每维占一个字节 |
+
+在 `HnswIndexParam` 或 `VamanaIndexParam` 中设置 `quantize_type`，插入数据后调用 `collection.optimize()`，训练并构建量化图。新写入的数据在 Optimize 前也可查询，但此时尚未使用该量化图。如果选用 `UNIFORM_UINT4` 进一步缩小图索引的向量表示，可以实测增大搜索候选池或开启精排能否满足召回要求。
+
+`UNIFORM_UINT8` 是**图索引的量化方式**，不同于通过 `flat_data_type` 设置的 `DataType.VECTOR_UINT8`；后者选择 Flat 参考向量的存储格式。参见 [Vamana Python 示例](../../vamana-index/#python-example)。
 
 ## 启用量化
 

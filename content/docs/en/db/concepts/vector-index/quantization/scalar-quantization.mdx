@@ -1,6 +1,6 @@
 ---
 title: Scalar Quantization (SQ)
-description: Configure FP16, INT8, INT4, and random rotation for scalar quantization.
+description: Configure FP16, INT8, INT4, or uniform UINT4/UINT7/UINT8 scalar quantization.
 ---
 
 import { CodeExampleLinkButton, PythonLinkButton, NodeJSLinkButton } from '@/components/LinkButton';
@@ -20,6 +20,20 @@ Converts FP32 source vectors to 8-bit integer values, reducing the size of the v
 ### INT4 (4-Bit Integer Quantization)
 
 Converts FP32 source vectors to 4-bit integer values. INT4 uses fewer bits per dimension than INT8, but may introduce more quantization error. Consider it when memory is constrained, and validate its effect on recall and latency.
+
+## Uniform Unsigned Quantization
+
+In Zvec Python v0.9.0, `UNIFORM_UINT4`, `UNIFORM_UINT7`, and `UNIFORM_UINT8` use a range learned across the index segment, rather than scaling each vector separately as `INT4` and `INT8` do. These options support **dense `VECTOR_FP32` fields with `MetricType.L2` on HNSW and Vamana only**. They do not support random rotation.
+
+| `QuantizeType` | Representation |
+| --- | --- |
+| `UNIFORM_UINT4` | 16 levels; two 4-bit codes per byte |
+| `UNIFORM_UINT7` | 128 levels; one byte per dimension |
+| `UNIFORM_UINT8` | 256 levels; one byte per dimension |
+
+Set `quantize_type` on `HnswIndexParam` or `VamanaIndexParam` and call `collection.optimize()` after inserting data to train and build the quantized graph. New data can be searched before optimization, but it does not yet use that quantized graph. Use `UNIFORM_UINT4` to reduce the graph's vector footprint further, then measure whether increasing search breadth or enabling refinement recovers enough recall for your workload.
+
+`UNIFORM_UINT8` is a **graph quantizer**. It is not `DataType.VECTOR_UINT8`, which selects how Flat reference vectors are stored when passed as `flat_data_type`. See the [Vamana Python example](../../vamana-index/#python-example).
 
 ## Enabling Quantization
 

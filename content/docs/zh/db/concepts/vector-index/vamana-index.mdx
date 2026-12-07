@@ -1,0 +1,92 @@
+---
+title: Vamana 索引
+description: 在 Python 中配置 Vamana 内存图索引、标量量化和查询精排。
+---
+
+Vamana 是一种用于近似最近邻检索的单层图索引。Zvec 的 **Vamana** 索引在内存中搜索图；[DiskANN](../diskann-index/) 同样使用 Vamana 图，但会按需从磁盘读取图和向量数据。当索引能装入内存、查询延迟又是重点时，可以对比 Vamana 和 [HNSW](../hnsw-index/) 在实际数据上的表现。
+
+以下 Python 示例和配置适用于 Zvec v0.9.0。
+
+## 构建参数
+
+在向量字段上设置 `zvec.VamanaIndexParam`。Vamana 支持 `IP`（默认）、`L2` 和 `COSINE`。均匀无符号量化要求稠密 `VECTOR_FP32` 字段且使用 `L2`。
+
+| 参数 | 默认值 | 说明 |
+| --- | --- | --- |
+| `max_degree` | `64` | 每个节点的最大出边数。更多的边可能改善召回，但会增大图索引并延长构建时间。 |
+| `search_list_size` | `100` | 建图时的候选列表大小。列表越大，建图时考虑的邻居越多。 |
+| `alpha` | `1.2` | 控制图的剪枝强度。 |
+| `two_pass_build` | `True` | 执行第二轮建图。关闭后可缩短构建时间，但应复测召回率。 |
+| `saturate_graph` | `False` | `alpha > 1` 时，允许在剪枝后用剩余候选补充邻居。 |
+| `quantize_type` | `UNDEFINED` | 图索引的向量编码。可选 `FP16`、`INT8`、`INT4` 或[均匀无符号量化](../quantization/scalar-quantization/)，也可不启用量化。 |
+| `use_contiguous_memory` | `False` | 为图申请连续内存，以改善访问局部性。 |
+
+## 查询参数
+
+通过 `zvec.Query` 的 `param` 传入 `zvec.VamanaQueryParam`。建议先用有代表性的查询调节 `ef_search`，再考虑更改构建参数并重建索引。
+
+| 参数 | 默认值 | 说明 |
+| --- | --- | --- |
+| `ef_search` | `200` | 查询时的候选列表大小。增大通常能提高召回率，但会增加延迟。 |
+| `is_using_refiner` | `False` | 对稠密量化索引的候选项，使用 Flat 参考向量重新计算分数。 |
+| `scale_factor` | `0.0` | 开启精排后，`0.0` 取 `topk` 和 `ef_search` 的较大值作为精排候选预算；正值按 `topk` 的倍数设置预算，至少请求 `topk` 个候选。 |
+
+<span id="refinement-and-flat-storage" />
+
+## 精排与 Flat 存储
+
+对量化 HNSW 和 Vamana，`flat_data_type` 选择 Flat 参考向量的物理存储格式，与图索引的 `quantize_type` 独立。`VectorSchema` 中的逻辑字段类型仍为 `VECTOR_FP32`。
+
+- `DataType.VECTOR_FP32`（默认）保留全精度参考向量。
+- `DataType.VECTOR_FP16` 减少参考向量的精度和存储体积。确认半精度满足精排和向量读取需求后再使用。
+- `DataType.VECTOR_UINT8` 每维存一个无符号字节，仅支持 `L2`。如果要保留原值，写入和查询的向量分量都应是 `[0, 255]` 内的整数，即使以浮点数传入。Flat 转换会舍弃小数部分并截断越界值，不会缩放 Embedding 来适配这个范围。
+
+通过 `use_flat_contiguous_memory=True` 为参考向量启用连续存储；它与图索引的 `use_contiguous_memory` 独立。使用低精度 Flat 存储会影响精排分数，以及 `fetch()` 或 `query(include_vector=True)` 返回的向量值。构建量化图时，均匀量化器也会基于实际存储的参考向量值学习量化范围。
+
+## 只读查询
+
+如果只需要 ID 和分数，可通过 `CollectionOption(read_only=True)` 只读打开集合，查询时不设置过滤条件，并传入 `output_fields=[]` 和 `include_vector=False`。符合条件的单分段 HNSW 或 Vamana 查询可使用快路径；其他查询自动走通用路径。
+
+<span id="python-example" />
+
+## Python 示例
+
+以下示例使用 ANN-Benchmarks 适配器中 SIFT 配置的 `UNIFORM_UINT4` 图和 `VECTOR_UINT8` 参考向量。如果使用任意浮点 Embedding，应保留默认的 `flat_data_type`，不要照搬字节存储配置。
+
+```python
+from tempfile import TemporaryDirectory
+
+import zvec
+
+index = zvec.VamanaIndexParam(
+    metric_type=zvec.MetricType.L2,
+    max_degree=48,
+    search_list_size=300,
+    alpha=1.5,
+    quantize_type=zvec.QuantizeType.UNIFORM_UINT4,
+    use_contiguous_memory=True,
+    flat_data_type=zvec.DataType.VECTOR_UINT8,
+    use_flat_contiguous_memory=True,
+)
+schema = zvec.CollectionSchema(
+    name="vamana_example",
+    vectors=zvec.VectorSchema("embedding", zvec.DataType.VECTOR_FP32, 32, index_param=index),
+)
+vectors = [[float((i * (d + 1) + d) % 256) for d in range(32)] for i in range(128)]
+
+with TemporaryDirectory() as directory:
+    collection = zvec.create_and_open(path=f"{directory}/vectors", schema=schema)
+    try:
+        collection.insert([zvec.Doc(id=str(i), vectors={"embedding": v}) for i, v in enumerate(vectors)])
+        collection.optimize()
+        query = zvec.Query(
+            "embedding",
+            vector=vectors[0],
+            param=zvec.VamanaQueryParam(ef_search=24, is_using_refiner=True, scale_factor=2.0),
+        )
+        hits = collection.query(query, topk=10, output_fields=[])
+    finally:
+        collection.close()
+```
+
+[ANN-Benchmarks 适配器](https://github.com/JalinWang/ann-benchmarks/tree/zvec-adapter-pr) 还测试了两组方案：SIFT 使用 `UNIFORM_UINT7` 且不开精排（配置中称为 `UniformInt8`）；GIST 使用逐向量 `INT8` 图量化、`VECTOR_FP16` 参考向量和可选精排。这些是按数据集选择的测试配置，并非推荐默认值。
