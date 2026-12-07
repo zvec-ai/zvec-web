@@ -435,12 +435,60 @@ Token filters are applied in sequence after tokenization. The same filter config
 | `"lowercase"` | Converts tokens to Unicode lowercase. |
 | `"ascii_folding"` | Folds Unicode characters into ASCII equivalents. |
 | `"stemmer"` | Normalizes word forms using a Snowball stemmer. |
+| `"code"` | Indexes code identifiers as whole terms and as subwords. |
 
 For English text, use `lowercase` and `stemmer` so case and word forms do not affect matching. For English-like text or text with diacritics, you can also add `ascii_folding` for accent-insensitive matching.
 
 ### Lowercase Filter
 
 `"lowercase"` converts tokens to Unicode lowercase.
+
+### Code Filter
+
+Within each token, `code` splits identifiers at case changes and underscores. **Place `code` before `lowercase`** so it can recognize camelCase and acronym boundaries while the original case is still available.
+
+```python tab="Python" title="Configure a full-text index for code identifiers" tab-group="code-demo"
+import zvec
+
+code_field = zvec.FieldSchema(
+    name="symbol",
+    data_type=zvec.DataType.STRING,
+    index_param=zvec.FtsIndexParam(
+        tokenizer_name="standard",
+        filters=["code", "lowercase"],
+    ),
+)
+```
+
+```ts tab="Node.js" title="Configure a full-text index for code identifiers"
+import { ZVecDataType, ZVecIndexType, type ZVecFieldSchema } from "@zvec/zvec";
+
+const codeField: ZVecFieldSchema = {
+    name: "symbol",
+    dataType: ZVecDataType.STRING,
+    indexParams: {
+        indexType: ZVecIndexType.FTS,
+        tokenizerName: "standard",
+        filters: ["code", "lowercase"]
+    }
+};
+```
+
+Punctuation such as a colon separates terms, so you can search for the text or number on either side. The filter discards tokens made up entirely of symbols.
+
+| Field value | Searchable terms |
+| --- | --- |
+| `getHTTP_response` | `gethttpresponse`, `get`, `http`, `response` |
+| `base64Encode` | `base64encode`, `base64`, `encode` |
+| `__deepcopy__` | `deepcopy` (once) |
+| `abc:80` | `abc`, `80` |
+| `___`, `+`, or `()` | None |
+
+For example, `match_string="http"` matches both `getHTTP_response` and `getHttpResponse`. When you enable `code` on an existing field, rebuild its full-text index.
+
+<Callout className="text-base" type="warn">
+  Fields with the `code` filter do not support exact phrase matching. A double-quoted phrase in `query_string` returns `InvalidArgument`.
+</Callout>
 
 ### ASCII Folding Filter
 
