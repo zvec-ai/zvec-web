@@ -168,6 +168,8 @@ When a local index starts competing with your application or model for memory, D
 - **Python segment sizing.** `CollectionSchema` adds `max_doc_count_per_segment`, which defaults to 10 million documents and can be set at creation. It limits the document count within each segment. Smaller segments may improve query parallelism but reduce throughput. See [#959](https://github.com/alibaba/zvec/pull/959).
 - **Python query parameters.** IVF exposes `radius` and `is_linear`. DiskANN exposes both of those plus `is_using_refiner` and `scale_factor`. See [#885](https://github.com/alibaba/zvec/pull/885).
 
+The `video-memory` capability in Qwen-MM-Plugins supports Zvec as an optional local retrieval backend with persistent vector and full-text indexes. See [Qwen-MM-Plugins #101](https://github.com/QwenLM/Qwen-MM-Plugins/pull/101).
+
 ---
 
 ## Stability and Upgrade Notes

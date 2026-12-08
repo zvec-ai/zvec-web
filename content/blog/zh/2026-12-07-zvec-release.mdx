@@ -168,6 +168,8 @@ v0.8.1 已补齐 **DiskANN 的 Intel Mac 和 Windows ARM64 支持**，使磁盘�
 - **Python 分段配置**：`CollectionSchema` 新增 `max_doc_count_per_segment`，默认每段 1,000 万条，可在创建时调整。它控制单个分段，而不是集合总容量或内存；较小分段可能有利于查询并行，但可能降低吞吐。见 [#959](https://github.com/alibaba/zvec/pull/959)。
 - **Python 查询参数**：IVF 可以设置 `radius`、`is_linear`，DiskANN 可以设置这两项及 `is_using_refiner`、`scale_factor`，无需绕到底层接口。见 [#885](https://github.com/alibaba/zvec/pull/885)。
 
+Qwen-MM-Plugins 的 `video-memory` 已集成 Zvec 作为可选的本地检索后端，支持持久化向量和全文索引。见 [Qwen-MM-Plugins #101](https://github.com/QwenLM/Qwen-MM-Plugins/pull/101)。
+
 ---
 
 ## 稳定性与升级说明
