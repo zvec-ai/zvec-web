@@ -153,9 +153,11 @@ Apple M3 Pro 上的 DuRetrieval 测试包含约 10 万篇文档、2,000 条 OR /
 
 ---
 
-## 平台支持与检索能力
+## 平台支持、检索能力与生态集成
 
-### DiskANN 与 RaBitQ 覆盖更多设备
+**已构建的索引可以跨平台复用。** 在一个受支持的平台构建索引后，可以将它复制到另一兼容平台直接打开、查询和更新，无需重建。测试覆盖了 Windows x64、macOS ARM64 和 Linux x86-64 之间的双向迁移，共 19 种索引和量化配置。量化查询的分数和部分 Top-K 结果仍可能随 CPU 实现而变化。见 [#827](https://github.com/alibaba/zvec/pull/827)。
+
+### DiskANN 与 RaBitQ 覆盖更多平台
 
 v0.8.1 已补齐 **DiskANN 的 Intel Mac 和 Windows ARM64 支持**，使磁盘索引可在 Linux、Windows、macOS、Android 和 iOS 上使用。RaBitQ 同期扩展至 Linux、macOS、Android、iOS 的 ARM64，以及 Intel Mac。见 [#832](https://github.com/alibaba/zvec/pull/832)、[#874](https://github.com/alibaba/zvec/pull/874)。
 
@@ -168,21 +170,25 @@ v0.8.1 已补齐 **DiskANN 的 Intel Mac 和 Windows ARM64 支持**，使磁盘�
 - **Python 分段配置**：`CollectionSchema` 新增 `max_doc_count_per_segment`，默认每段 1,000 万条，可在创建时调整。它控制单个分段，而不是集合总容量或内存；较小分段可能有利于查询并行，但可能降低吞吐。见 [#959](https://github.com/alibaba/zvec/pull/959)。
 - **Python 查询参数**：IVF 可以设置 `radius`、`is_linear`，DiskANN 可以设置这两项及 `is_using_refiner`、`scale_factor`，无需绕到底层接口。见 [#885](https://github.com/alibaba/zvec/pull/885)。
 
-Qwen-MM-Plugins 的 `video-memory` 已集成 Zvec 作为可选的本地检索后端，支持持久化向量和全文索引。见 [Qwen-MM-Plugins #101](https://github.com/QwenLM/Qwen-MM-Plugins/pull/101)。
+### Qwen 视频记忆生态集成
 
----
+Qwen-MM-Plugins 是 Qwen 团队面向 AI 智能体的多模态插件集。其中的 `video-memory` 把长视频整理成可检索的记忆，智能体可以查找相关片段来回答问题。见 [Qwen-MM-Plugins](https://github.com/QwenLM/Qwen-MM-Plugins#capabilities)。
 
-## 稳定性与升级说明
+启用 Zvec 作为可选的本地检索后端后，`video-memory` 可以持久化向量、标量和全文索引，重新打开记忆时可直接复用，省去重建 BM25 索引的开销。节点类型过滤也由 Zvec 在本地处理，无需单独部署数据库服务。见 [Qwen-MM-Plugins #101](https://github.com/QwenLM/Qwen-MM-Plugins/pull/101)。
 
-### 索引、存储和跨平台运行更可靠
+### 索引、存储与跨平台修复
 
 这一阶段持续修复索引评分、维护和并发问题：
 
 - **索引与评分**：修复旋转 INT8 / INT4 索引在 Optimize 中的错误重建、IVF 训练中的无效聚类中心，以及 PQ 内积的分数和阈值处理。见 [#887](https://github.com/alibaba/zvec/pull/887)、[#947](https://github.com/alibaba/zvec/pull/947)、[#935](https://github.com/alibaba/zvec/pull/935)。
 - **读取与持久化**：在 v0.8.1 修复只读关闭、WAL 恢复和可写重开问题的基础上，继续修复分组查询、并发读取和缓存问题，正确报告存储关闭时的写入失败。见 [#834](https://github.com/alibaba/zvec/pull/834)、[#840](https://github.com/alibaba/zvec/pull/840)、[#870](https://github.com/alibaba/zvec/pull/870)、[#892](https://github.com/alibaba/zvec/pull/892)、[#926](https://github.com/alibaba/zvec/pull/926)。
-- **异常与兼容性**：v0.8.1 已修复 HNSW RaBitQ 评分、外部向量缺失处理、Schema 修改失败后的崩溃及集合锁释放问题；后续更新修复索引跨平台打开、IVF 参数传递与指令集误用。见 [#851](https://github.com/alibaba/zvec/pull/851)、[#861](https://github.com/alibaba/zvec/pull/861)、[#822](https://github.com/alibaba/zvec/pull/822)、[#859](https://github.com/alibaba/zvec/pull/859)、[#827](https://github.com/alibaba/zvec/pull/827)、[#896](https://github.com/alibaba/zvec/pull/896)、[#902](https://github.com/alibaba/zvec/pull/902)。
+- **异常与兼容性**：v0.8.1 已修复 HNSW RaBitQ 评分、外部向量缺失处理、Schema 修改失败后的崩溃及集合锁释放问题。后续更新修复了重开或切换索引时 IVF 查询参数丢失的问题，以及指令集误用问题。见 [#851](https://github.com/alibaba/zvec/pull/851)、[#861](https://github.com/alibaba/zvec/pull/861)、[#822](https://github.com/alibaba/zvec/pull/822)、[#859](https://github.com/alibaba/zvec/pull/859)、[#827](https://github.com/alibaba/zvec/pull/827)、[#896](https://github.com/alibaba/zvec/pull/896)、[#902](https://github.com/alibaba/zvec/pull/902)。
 
 构建方面，新增 Visual Studio 2026 验证，修复 MSVC ARM64 分词器代码生成，改善 CMake policy 兼容性，并固定 iOS CI 使用的 CMake 版本。见 [#888](https://github.com/alibaba/zvec/pull/888)、[#907](https://github.com/alibaba/zvec/pull/907)、[#915](https://github.com/alibaba/zvec/pull/915)、[#919](https://github.com/alibaba/zvec/pull/919)。
+
+---
+
+## 升级说明
 
 ### 升级前留意默认参数
 

@@ -153,9 +153,11 @@ The storage layer also creates RocksDB column families in batches and consolidat
 
 ---
 
-## Platform Support and Retrieval Features
+## Platform Support, Retrieval Features, and Ecosystem Integrations
 
-### DiskANN and RaBitQ on More Devices
+**Build an index on one platform and reuse it on another.** You can copy a built index to another compatible platform, open it, run queries, and update it without rebuilding. Tests covered 19 index and quantization configurations across Windows x64, macOS ARM64, and Linux x86-64, in both directions for each pair. Quantized query scores and some Top-K results can vary across CPU implementations. See [#827](https://github.com/alibaba/zvec/pull/827).
+
+### DiskANN and RaBitQ on More Platforms
 
 v0.8.1 added **DiskANN support for Intel Macs and Windows ARM64**, making disk-based indexes available on Linux, Windows, macOS, Android, and iOS. The same release expanded RaBitQ support to ARM64 on Linux, macOS, Android, and iOS, as well as Intel Macs. See [#832](https://github.com/alibaba/zvec/pull/832) and [#874](https://github.com/alibaba/zvec/pull/874).
 
@@ -168,19 +170,23 @@ When a local index starts competing with your application or model for memory, D
 - **Python segment sizing.** `CollectionSchema` adds `max_doc_count_per_segment`, which defaults to 10 million documents and can be set at creation. It limits the document count within each segment. Smaller segments may improve query parallelism but reduce throughput. See [#959](https://github.com/alibaba/zvec/pull/959).
 - **Python query parameters.** IVF exposes `radius` and `is_linear`. DiskANN exposes both of those plus `is_using_refiner` and `scale_factor`. See [#885](https://github.com/alibaba/zvec/pull/885).
 
-The `video-memory` capability in Qwen-MM-Plugins supports Zvec as an optional local retrieval backend with persistent vector and full-text indexes. See [Qwen-MM-Plugins #101](https://github.com/QwenLM/Qwen-MM-Plugins/pull/101).
+### Ecosystem Integration with Qwen Video Memory
 
----
+Qwen-MM-Plugins is Qwen’s collection of multimodal plugins for AI agents. Its `video-memory` plugin builds a searchable memory of a long video so agents can find relevant segments when answering questions. See [Qwen-MM-Plugins](https://github.com/QwenLM/Qwen-MM-Plugins#capabilities).
 
-## Stability and Upgrade Notes
+With Zvec as its optional local retrieval backend, `video-memory` can persist vector, scalar, and full-text indexes and reuse them when reopening a memory, saving the work of rebuilding the BM25 index. Zvec handles node-type filtering locally, with no separate database service to deploy. See [Qwen-MM-Plugins #101](https://github.com/QwenLM/Qwen-MM-Plugins/pull/101).
 
 ### Index, Storage, and Cross-Platform Fixes
 
 - **Indexing and scoring.** Fixes incorrect rebuilding of rotated INT8 / INT4 indexes during Optimize, invalid IVF cluster centers during training, and score and threshold handling for PQ inner product. See [#887](https://github.com/alibaba/zvec/pull/887), [#947](https://github.com/alibaba/zvec/pull/947), and [#935](https://github.com/alibaba/zvec/pull/935).
 - **Reads and persistence.** v0.8.1 fixed read-only close, WAL recovery, and reopening collections in writable mode. Later changes fix grouped queries, concurrent reads, and caching, and correctly report write failures when storage closes. See [#834](https://github.com/alibaba/zvec/pull/834), [#840](https://github.com/alibaba/zvec/pull/840), [#870](https://github.com/alibaba/zvec/pull/870), [#892](https://github.com/alibaba/zvec/pull/892), and [#926](https://github.com/alibaba/zvec/pull/926).
-- **Error handling and compatibility.** v0.8.1 fixed HNSW RaBitQ scoring, handling of missing external vectors, crashes after schema changes failed, and collection lock release. Later updates fix issues opening indexes across platforms, forwarding IVF parameters, and using unsupported CPU instructions. See [#851](https://github.com/alibaba/zvec/pull/851), [#861](https://github.com/alibaba/zvec/pull/861), [#822](https://github.com/alibaba/zvec/pull/822), [#859](https://github.com/alibaba/zvec/pull/859), [#827](https://github.com/alibaba/zvec/pull/827), [#896](https://github.com/alibaba/zvec/pull/896), and [#902](https://github.com/alibaba/zvec/pull/902).
+- **Error handling and compatibility.** v0.8.1 fixed HNSW RaBitQ scoring, handling of missing external vectors, crashes after schema changes failed, and collection lock release. Later updates preserve IVF query overrides when reopening or switching indexes and prevent unsupported CPU instructions from running. See [#851](https://github.com/alibaba/zvec/pull/851), [#861](https://github.com/alibaba/zvec/pull/861), [#822](https://github.com/alibaba/zvec/pull/822), [#859](https://github.com/alibaba/zvec/pull/859), [#827](https://github.com/alibaba/zvec/pull/827), [#896](https://github.com/alibaba/zvec/pull/896), and [#902](https://github.com/alibaba/zvec/pull/902).
 
 Build changes add Visual Studio 2026 validation, fix MSVC ARM64 tokenizer code generation, improve CMake policy compatibility, and pin the CMake version for iOS CI. See [#888](https://github.com/alibaba/zvec/pull/888), [#907](https://github.com/alibaba/zvec/pull/907), [#915](https://github.com/alibaba/zvec/pull/915), and [#919](https://github.com/alibaba/zvec/pull/919).
+
+---
+
+## Upgrade Notes
 
 ### Review Changed Defaults Before Upgrading
 
