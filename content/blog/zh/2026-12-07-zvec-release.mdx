@@ -1,0 +1,220 @@
+---
+title: "Zvec v0.9.0 发布说明"
+date: "2026-12-07"
+image: /img/blog/2026-12-07-zvec-release/header.png
+description: "过滤提速、向量加速、搜索体验与内存优化，让本地检索更快、更好用"
+---
+
+> **版本亮点：** Zvec v0.9.0 围绕**过滤提速、向量加速、搜索体验和内存优化**继续升级：范围筛选与逐候选过滤双线提速，只读向量查询减少额外开销，代码与中文搜索更好用，索引构建和数据读取更省内存。同时，DiskANN、RaBitQ 覆盖更多平台，Python 与 C API 的检索配置也更加完整。
+
+完整变更请查看 [GitHub Release Notes](https://github.com/alibaba/zvec/releases/tag/v0.9.0)。
+
+---
+
+## Filter 性能优化
+
+搜索“内容相似、且最近一个月发布的文档”，既要计算相似度，也要检查时间条件。本次更新同时优化两条过滤路径：**先通过索引筛选文档**，以及**在向量检索过程中逐个检查候选**，减少重复读取、加锁和条件计算。
+
+以下优化主要用于已经落盘、不再追加写入的数据分段，内部称为 sealed segment。这不等于整个集合只读：已有分段继续参与查询，新数据仍可写入其他分段。
+
+### 范围筛选：累计前缀位图减少重复工作
+
+时间、价格等范围查询，过去可能需要反复读取并合并范围内的索引记录。现在，Zvec 提前缓存“某个边界之前有哪些文档”，形成**累计前缀位图**。查询时复用这些结果，只处理边界附近的差异，索引记录的合并过程也同步加速。
+
+开发阶段在 macOS ARM64 上，对 72 组数据场景、每组 1,000 万条记录进行对照测试：
+
+| 查询范围        | 案例数   | 几何平均加速倍数 |
+| ----------- | -----:| --------:|
+| 全部范围查询      | 1,008 | 3.53×    |
+| 其中使用累计前缀的查询 | 675   | 5.86×    |
+
+更详细数据可以参见 [#938](https://github.com/alibaba/zvec/pull/938) 及[完整基准报告](https://github.com/alibaba/zvec/blob/d1fb1be51f6e060b5e604ee10341dc6c98e038fd/benchmarks/inverted/numeric_cases/example-report.md)。
+
+### 字段读取：零拷贝正排视图减少加锁
+
+逐候选过滤首先要读取文档的时间、类别等字段。新的**零拷贝正排视图**直接访问这些字段已有的内存数据，避免为每个候选反复获取分段读锁和查找字段。查询期间即使发生索引切换，视图引用的数据也保持有效。
+
+在 Linux 上，100 万条记录、62 维 HNSW / COSINE / INT8、过滤条件命中约一半文档的测试中，无删除记录时：
+
+| 指标        | 使用视图前    | 使用视图后         |
+| --------- | --------:| -------------:|
+| 8 客户端 QPS | 546.0    | 638.6（+16.9%） |
+| P99 延迟    | 15.94 ms | 13.66 ms      |
+
+单客户端 QPS 提升 **16.7%**。测试使用 Xeon Platinum 8369B、查询线程池 8、Top-21，取五轮热查询中位数；这是视图准备时机最终调整前的同版本开关对照。有 10% 删除记录时，8 客户端吞吐基本不变。见 [#905](https://github.com/alibaba/zvec/pull/905)。
+
+该视图用于已落盘的 Arrow IPC 数据，仍在写入的数据和 Parquet 保持原读取方式。
+
+### 条件判断：Arrow 行表达式解释器
+
+字段读出来之后，还需要判断时间、类别等条件。过去，每个候选都要经过通用表达式执行流程；候选较多、条件较复杂时，这部分开销会更加明显。
+
+v0.9.0 新增 **Arrow 行表达式解释器**，提前准备过滤条件，查询时直接读取字段并判断，减少临时对象和重复处理。支持常见比较、AND / OR、空值判断、`IN` / `NOT IN` 和部分 `LIKE`；不支持的表达式自动使用原实现，无需修改查询语法。
+
+在 1,000 万条记录、62 维 HNSW / COSINE / INT8 的 Python 查询测试中，时间条件命中约 75% 的文档，相对原 Arrow 逐候选过滤：
+
+| 平台    | 单客户端 QPS               | 8 客户端 QPS              |
+| ----- | ----------------------:| ----------------------:|
+| Linux | 145.0 → 400.3（2.76×）   | 650.9 → 2,412.6（3.71×） |
+| macOS | 533.9 → 1,739.2（3.26×） | 935.1 → 9,072.4（9.70×） |
+
+测试使用 Top-21、`ef=300`，返回三个标量字段，并显式选择逐候选过滤；Linux 为 Xeon E5-2682 v4、4 核 8 线程，macOS 为 Apple M5 Pro。结果针对解释器支持的、已落盘 IPC 数据上的逐候选过滤。见 [#925](https://github.com/alibaba/zvec/pull/925)。
+
+视图减少字段读取开销，解释器减少条件判断开销。 两者共同改善逐候选过滤。
+
+---
+
+## 向量检索与建图加速
+
+过滤之外，本次更新也减少了向量检索自身的额外工作：缩短只读查询的结果返回流程，改善 IVF 数据访问，并降低图搜索的候选管理开销。
+
+### 只读 HNSW / Vamana：SIFT 查询吞吐翻倍
+
+只需要文档 ID 和分数时，符合条件的 HNSW、Vamana 查询可以绕过通用查询流程，并批量获取主键。SIFT1M、`topk=10` 的单核 Python 测试中，QPS 从 **7,538 提升到 16,130（+114.0%）**（数据来自 GCC 14 构建的zvec六轮交错对照，Ann Benchmark风格测试，详见 [#933](https://github.com/alibaba/zvec/pull/933)）。
+
+快路径要求集合以只读方式打开，查询不带过滤、不返回额外字段或向量，并满足单分段等内部条件；不符合时自动走原路径。有标量字段但只需要 ID 和分数时，应显式设置 `output_fields=[]`。
+
+### IVF：减少分配与等待
+
+IVF 复用查询所需的临时空间，并提前读取即将使用的向量数据，减少重复分配和等待。
+
+相对 v0.8.1，在 100 万条、768 维 FP32 / COSINE 的测试中，QPS 从 **84.78 提升到 138.19（+63.0%）**，P99 从 **20.046 ms 降至 9.653 ms**，Recall@10 保持 **96.45%**。
+
+测试使用 Linux ARM64、单查询线程、160 个聚类中心、`nprobe=12`、Top-10；索引完全驻留内存，不包含冷缓存或真实磁盘读取。见 [#897](https://github.com/alibaba/zvec/pull/897)。
+
+### 图搜索与底层计算持续优化
+
+HNSW、Vamana 利用 SIMD 批量维护搜索候选，Vamana 同时减少重复参数处理和邻居访问。Apple M5 Pro 上的 SIFT100K、Top-10 测试中，Vamana 在所测配置下延迟下降 **7.2%–13.8%**；其中 `ef=256` 从 **164.50 µs 降至 141.74 µs**，有序结果与召回率一致。
+
+新的候选池用于符合条件的无过滤查询，支持 AVX-512 和单架构 macOS Apple Silicon；其他情况保留原实现。上述数字来自 Vamana 的 Apple Silicon 测试。见 [#962](https://github.com/alibaba/zvec/pull/962)、[#932](https://github.com/alibaba/zvec/pull/932)。
+
+**v0.8.1 已优化 Flat 批量查询、HNSW 构建和 FP16 距离计算，并补齐 ARM NEON 批量距离内核。** 后续更新继续改善旧 IVF 计算路径、部分 FP16 和 Uniform UINT4 内核，以及 Turbo 与现有 RaBitQ 共用的 AVX-512 FHT 旋转实现。见 [#862](https://github.com/alibaba/zvec/pull/862)、[#871](https://github.com/alibaba/zvec/pull/871)、[#856](https://github.com/alibaba/zvec/pull/856)、[#890](https://github.com/alibaba/zvec/pull/890)、[#930](https://github.com/alibaba/zvec/pull/930)、[#951](https://github.com/alibaba/zvec/pull/951)。
+
+---
+
+## 搜索体验：代码与中文检索
+
+### 代码搜索：完整名称和组成词都能搜
+
+新增可选的 **`code` 分词过滤器**，识别驼峰命名、缩写和下划线。例如，`getHTTP_response` 会生成 `gethttpresponse`、`get`、`http`、`response`，便于按完整名称或局部词语搜索代码、接口说明和技术文档。
+
+```python
+from zvec import FtsIndexParam
+
+fts_params = FtsIndexParam(
+    tokenizer_name="standard",
+    filters=["code", "lowercase"],
+)
+```
+
+**`code` 要放在 `lowercase` 前面**，才能利用大小写边界拆词。该能力默认不开启，支持普通词项和 `match_string`，暂不支持 `query_string` 中的短语表达式；为已有字段启用时，需要重建对应全文索引。见 [#940](https://github.com/alibaba/zvec/pull/940)。
+
+### 中文搜索：更轻量，也更准确
+
+内置 Jieba 词典更紧凑，并延迟到首次需要分词时初始化。macOS ARM64 的单文档测试中，**从打开集合到获得首次查询结果的耗时，由 110.7 ms 降至 29.2 ms（下降 74%）**。部分初始化移到首次查询，因此首次查询本身更慢，后续重复查询耗时不变。
+
+另一组 Linux 测试中，执行 32 次查询后的进程 RSS 从 **211.09 MiB 降至 150.54 MiB**。启动优化保持分词结果一致，无需重建索引。见 [#929](https://github.com/alibaba/zvec/pull/929)。
+
+Jieba 同时**不再把纯空白当成可搜索词项**。此前，文档 `hello world` 可能被 `xyzzy plugh` 命中，仅仅因为两者都有空格；本版本修复了这种错误匹配。
+
+Apple M3 Pro 上的 DuRetrieval 测试包含约 10 万篇文档、2,000 条 OR / Top-10 查询。其中 108 条含空格查询的 **P50 从 353 µs 降至 184.5 µs，P95 从 1,226 µs 降至 902 µs**。这一变化同时修正匹配语义，不能推广为所有中文查询的提速。已有 Jieba 索引的处理方式见升级说明。见 [#918](https://github.com/alibaba/zvec/pull/918)。
+
+---
+
+## 内存优化：从建索引到返回结果
+
+### 建索引：减少向量副本，降低峰值内存
+
+索引能装进内存，不代表构建过程也能承受相同预算。**v0.8.1 已减少 DiskANN、IVF 和部分 HNSW 构建路径中的向量复制与临时存储**，让内存受限环境更容易完成构建。见 [#853](https://github.com/alibaba/zvec/pull/853)、[#877](https://github.com/alibaba/zvec/pull/877)、[#879](https://github.com/alibaba/zvec/pull/879)、[#880](https://github.com/alibaba/zvec/pull/880)。
+
+在 macOS ARM64、10 万条 768 维 FP32 向量的相关测试中：
+
+| 构建场景                | 峰值进程内存：优化前 → 后        | 降幅    |
+| ------------------- | ---------------------:| -----:|
+| DiskANN：Python 创建索引 | 1,042.50 → 648.42 MiB | 37.8% |
+| IVF：原生 C++ 构建       | 622.36 → 331.27 MiB   | 46.8% |
+| HNSW：Python 首次建图    | 680.58 → 386.44 MiB   | 43.2% |
+
+这些结果表明，**特定建索引场景的峰值内存可降低约四至五成**。各行来自不同 PR 的独立对照，IVF 测试不包含 Python 和数据库层开销，不能视为统一基准或相加的收益；减少内存也不一定加快构建，例如所测 HNSW 首次建图耗时增加约 3.6%。
+
+### 返回结果：只读需要的字段
+
+仅请求 ID 或少量字段时，Zvec 先挑出需要的列，再读取对应行，避免复制大文本后又丢弃。一个包含 256 KiB 文本、仅取主键的测试中，单次读取的 Arrow 累计分配量从 **约 1 MiB 降至 2.25 KiB**。这是该用例的临时分配，不是进程总内存降幅。见 [#920](https://github.com/alibaba/zvec/pull/920)。
+
+非向量 `fetch()` 改为批量解析主键、分组读取文档；连续 ID 的 Flat 索引省去不必要的映射表，删除量化索引时同步回收原始向量存储。见 [#904](https://github.com/alibaba/zvec/pull/904)、[#931](https://github.com/alibaba/zvec/pull/931)、[#927](https://github.com/alibaba/zvec/pull/927)。
+
+### 运行时：更完整的预算与缓存管理
+
+共享内存预算计入更多缓存与临时空间，并修复预算回收和缓存一致性问题。DiskANN 将必需的读取工作区与页缓存预算分开，减少缓存额度不足导致读取失败的情况；macOS 读取路径也复用线程、增加有界缓存并压缩元数据。见 [#910](https://github.com/alibaba/zvec/pull/910)、[#923](https://github.com/alibaba/zvec/pull/923)、[#936](https://github.com/alibaba/zvec/pull/936)、[#893](https://github.com/alibaba/zvec/pull/893)。
+
+**`memory_limit_mb` 仍是软预算，不是进程内存硬上限**，也不会自动开启新增的底层 RSS 准入机制。计量更完整后，同样额度能容纳的有效数据量可能减少，应用仍需预留系统和自身开销。
+
+存储层还批量创建 RocksDB 列族，并在数据整理时更充分地合并小文件和待处理记录，减轻后续读取负担。代价是部分整理时间、写入量和临时磁盘空间增加；已有文件不会仅因升级并打开就自动完成整理。见 [#802](https://github.com/alibaba/zvec/pull/802)、[#945](https://github.com/alibaba/zvec/pull/945)。
+
+---
+
+## 平台支持、检索能力与生态集成
+
+**已构建的索引可以跨平台复用。** 在一个受支持的平台构建索引后，可以将它复制到另一兼容平台直接打开、查询和更新，无需重建。测试覆盖了 Windows x64、macOS ARM64 和 Linux x86-64 之间的双向迁移，共 19 种索引和量化配置。量化查询的分数和部分 Top-K 结果仍可能随 CPU 实现而变化。见 [#827](https://github.com/alibaba/zvec/pull/827)。
+
+### DiskANN 与 RaBitQ 覆盖更多平台
+
+v0.8.1 已补齐 **DiskANN 的 Intel Mac 和 Windows ARM64 支持**，使磁盘索引可在 Linux、Windows、macOS、Android 和 iOS 上使用。RaBitQ 同期扩展至 Linux、macOS、Android、iOS 的 ARM64，以及 Intel Mac。见 [#832](https://github.com/alibaba/zvec/pull/832)、[#874](https://github.com/alibaba/zvec/pull/874)。
+
+当本地索引开始挤占应用或模型的内存，DiskANN 可以将大部分数据放在磁盘上，按需读取，换取更低的常驻内存占用。各平台实测、Python 用法和参数建议见 [《Zvec DiskANN 全平台支持：让本地检索更省内存》](https://zvec.org/zh/blog/2026-11-23-zvec-diskann-cross-platform/)。
+
+### 压缩、分组与查询配置更完整
+
+- **PQ 压缩**：HNSW、IVF 支持 PQ4 / PQ8 和可选 OPQ，覆盖训练、查询、持久化与后续更新，为存储成本和召回率提供更多调优选择。已随 v0.8.1 发布。见 [#833](https://github.com/alibaba/zvec/pull/833)。
+- **C API 分组查询**：支持分组向量查询及结果管理，让原生应用也能按指定字段组织检索结果。已随 v0.8.1 发布。见 [#845](https://github.com/alibaba/zvec/pull/845)。
+- **Python 分段配置**：`CollectionSchema` 新增 `max_doc_count_per_segment`，默认每段 1,000 万条，可在创建时调整。它控制单个分段，而不是集合总容量或内存；较小分段可能有利于查询并行，但可能降低吞吐。见 [#959](https://github.com/alibaba/zvec/pull/959)。
+- **Python 查询参数**：IVF 可以设置 `radius`、`is_linear`，DiskANN 可以设置这两项及 `is_using_refiner`、`scale_factor`，无需绕到底层接口。见 [#885](https://github.com/alibaba/zvec/pull/885)。
+
+### Qwen 视频记忆生态集成
+
+Qwen-MM-Plugins 是 Qwen 团队面向 AI 智能体的多模态插件集。其中的 `video-memory` 把长视频整理成可检索的记忆，智能体可以查找相关片段来回答问题。见 [Qwen-MM-Plugins](https://github.com/QwenLM/Qwen-MM-Plugins#capabilities)。
+
+启用 Zvec 作为可选的本地检索后端后，`video-memory` 可以持久化向量、标量和全文索引，重新打开记忆时可直接复用，省去重建 BM25 索引的开销。节点类型过滤也由 Zvec 在本地处理，无需单独部署数据库服务。见 [Qwen-MM-Plugins #101](https://github.com/QwenLM/Qwen-MM-Plugins/pull/101)。
+
+### 索引、存储与跨平台修复
+
+这一阶段持续修复索引评分、维护和并发问题：
+
+- **索引与评分**：修复旋转 INT8 / INT4 索引在 Optimize 中的错误重建、IVF 训练中的无效聚类中心，以及 PQ 内积的分数和阈值处理。见 [#887](https://github.com/alibaba/zvec/pull/887)、[#947](https://github.com/alibaba/zvec/pull/947)、[#935](https://github.com/alibaba/zvec/pull/935)。
+- **读取与持久化**：在 v0.8.1 修复只读关闭、WAL 恢复和可写重开问题的基础上，继续修复分组查询、并发读取和缓存问题，正确报告存储关闭时的写入失败。见 [#834](https://github.com/alibaba/zvec/pull/834)、[#840](https://github.com/alibaba/zvec/pull/840)、[#870](https://github.com/alibaba/zvec/pull/870)、[#892](https://github.com/alibaba/zvec/pull/892)、[#926](https://github.com/alibaba/zvec/pull/926)。
+- **异常与兼容性**：v0.8.1 已修复 HNSW RaBitQ 评分、外部向量缺失处理、Schema 修改失败后的崩溃及集合锁释放问题。后续更新修复了重开或切换索引时 IVF 查询参数丢失的问题，以及指令集误用问题。见 [#851](https://github.com/alibaba/zvec/pull/851)、[#861](https://github.com/alibaba/zvec/pull/861)、[#822](https://github.com/alibaba/zvec/pull/822)、[#859](https://github.com/alibaba/zvec/pull/859)、[#827](https://github.com/alibaba/zvec/pull/827)、[#896](https://github.com/alibaba/zvec/pull/896)、[#902](https://github.com/alibaba/zvec/pull/902)。
+
+构建方面，新增 Visual Studio 2026 验证，修复 MSVC ARM64 分词器代码生成，改善 CMake policy 兼容性，并固定 iOS CI 使用的 CMake 版本。见 [#888](https://github.com/alibaba/zvec/pull/888)、[#907](https://github.com/alibaba/zvec/pull/907)、[#915](https://github.com/alibaba/zvec/pull/915)、[#919](https://github.com/alibaba/zvec/pull/919)。
+
+---
+
+## 升级说明
+
+### 升级前留意默认参数
+
+为统一 Python、C/C++ 和 DB / core 的行为，本版本调整了部分默认值：
+
+| 参数入口                                      | 原默认值    | 新默认值    |
+| ----------------------------------------- | -------:| -------:|
+| Python IVF `n_list`                       | 10      | 1,024   |
+| Python Invert `enable_range_optimization` | `False` | `True`  |
+| Core DiskANN 构建 `list_size`               | 200     | 50      |
+| Core DiskANN 构建 `pq_chunk_num`            | 16      | 0（自动选择） |
+| Core DiskANN 查询 `list_size`               | 200     | 300     |
+| DB DiskANN 精排 `scale_factor`              | 0       | 10      |
+
+Python IVF 默认 `nprobe` 仍为 10，应结合新的列表数复测召回与延迟。DiskANN 精排默认仍关闭；开启且未指定倍率时，会准备 `10 × topk` 个候选，可能增加查询成本。未量化的稠密 HNSW、IVF、DiskANN 字段不支持精排。需要保持已有调优结果时，建议显式传参。
+
+参数校验也更严格；新版 DiskANN 查询参数 pickle 可读取旧状态，但旧版本不能读取新版状态。见 [#885](https://github.com/alibaba/zvec/pull/885)。
+
+### 按使用场景处理数据与索引
+
+- **只读打开**：从 v0.8.1 起，存在待恢复 WAL 的集合，需要先以可写方式打开并关闭，再以只读方式打开。见 [#840](https://github.com/alibaba/zvec/pull/840)。
+- **已有 Jieba 索引**：升级查询侧即可消除空格造成的 OR 误命中；要同步更新短语位置和 BM25 文档长度，仍需重建受影响的全文索引。单纯的启动优化不要求重建。
+- **启用 `code`**：为已有字段启用时，重建对应全文索引，并暂不使用该字段的短语表达式。
+- **旋转 INT8 / INT4**：升级不会自动修复此前已损坏的索引，应先备份，再重建受影响索引；修复后的多分段 Optimize 可能比原先更耗时。
+- **PQ 内积分数**：现有索引无需重建，但依赖旧分数阈值的应用应复核设置。
+
+
+
+完整变更与关联 PR 可查看 [v0.9.0 Release Notes](https://github.com/alibaba/zvec/releases/tag/v0.9.0)。
