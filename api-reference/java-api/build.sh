@@ -6,7 +6,13 @@ cd "$(dirname "$0")"
 
 OUT="../../public/api-reference/java"
 CENTRAL="https://repo1.maven.org/maven2/org/zvec/zvec-java"
-VERSION="${ZVEC_JAVA_VERSION:-$(curl -fsS "$CENTRAL/maven-metadata.xml" | sed -n 's:.*<release>\(.*\)</release>.*:\1:p')}"
+
+# Maven Central intermittently rate-limits shared CI runners with HTTP 429. curl
+# treats 429 as transient, so let it back off and retry instead of failing the
+# whole build on the first refused request.
+CURL_RETRY=(--retry 5 --retry-delay 5 --retry-max-time 120)
+
+VERSION="${ZVEC_JAVA_VERSION:-$(curl -fsS "${CURL_RETRY[@]}" "$CENTRAL/maven-metadata.xml" | sed -n 's:.*<release>\(.*\)</release>.*:\1:p')}"
 
 if [ -z "${VERSION}" ]; then
   echo "error: could not resolve the latest zvec-java release version" >&2
@@ -54,8 +60,8 @@ echo "==> Building Javadoc for org.zvec:zvec-java:${VERSION} with ${JAVADOC_BIN}
 rm -rf build "${OUT}"
 mkdir -p build/src build/deps "${OUT}"
 
-curl -fsS -o build/zvec-java.pom "${CENTRAL}/${VERSION}/zvec-java-${VERSION}.pom"
-curl -fsS -o build/sources.jar "${CENTRAL}/${VERSION}/zvec-java-${VERSION}-sources.jar"
+curl -fsS "${CURL_RETRY[@]}" -o build/zvec-java.pom "${CENTRAL}/${VERSION}/zvec-java-${VERSION}.pom"
+curl -fsS "${CURL_RETRY[@]}" -o build/sources.jar "${CENTRAL}/${VERSION}/zvec-java-${VERSION}-sources.jar"
 unzip -q -o build/sources.jar -d build/src
 
 # Examples are guides, not API surface.
@@ -68,7 +74,7 @@ if [ -z "${JAVACPP_VERSION}" ]; then
   echo "error: could not resolve the javacpp version from the zvec-java POM" >&2
   exit 1
 fi
-curl -fsS -o build/deps/javacpp.jar \
+curl -fsS "${CURL_RETRY[@]}" -o build/deps/javacpp.jar \
   "https://repo1.maven.org/maven2/org/bytedeco/javacpp/${JAVACPP_VERSION}/javacpp-${JAVACPP_VERSION}.jar"
 
 # JavaCPP copies the Doxygen comments of zvec/c_api.h verbatim, and javadoc
