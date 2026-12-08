@@ -14,7 +14,7 @@ Grouped search organizes vector search results by scalar field values and return
 For example, grouping product search results by `category` prevents one category from dominating the results while preserving the most relevant products in each category.
 
 <Callout className="text-base" type="warn">
-  Grouped search is currently available in the **Python** and **Node.js** SDKs only. The Zvec C API that the Java binding wraps ships the group-by query builder but no entry point to execute it, so a grouped search cannot be called from Java yet — every example on this page is Python / Node.js only.
+  Grouped search is currently available in the **Python** and **Node.js** SDKs only. **Java SDK 0.8.0** wraps the group-by query builder but does not expose an execution entry point, so a grouped search cannot be called from Java yet — every example on this page is Python / Node.js only.
 </Callout>
 
 ---
