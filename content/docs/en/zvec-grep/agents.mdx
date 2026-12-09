@@ -17,9 +17,20 @@ zg --install --target codex --yes
 zg --install --target claude --target cursor --yes
 ```
 
-Supported targets are `codex`, `claude`, `qwen`, `qoder`, `opencode`, `cursor`, `copilot`, `vscode`, `grok`, `pi`, `all`, and `auto`. The installer preserves configuration outside Zvec-Grep-managed blocks. Restart the agent or open a new session afterward.
+Supported targets are `codex`, `claude`, `qwen`, `qoder`, `opencode`, `cursor`, `copilot`, `vscode`, `grok`, `pi`, `antigravity`, `all`, and `auto`. The installer preserves configuration outside Zvec-Grep-managed blocks. Restart the agent or open a new session afterward.
 
 The default stdio connection manages the local service automatically; no Server setup is required.
+
+### Antigravity
+
+Use `agy` as a short alias for `antigravity` when installing or uninstalling. One installation configures both the CLI and IDE.
+
+```bash
+zg --install --target agy --yes
+agy mcp list
+```
+
+For HTTP, add `--mcp-transport http`. If the server requires authentication, configure the header in Antigravity's global `~/.gemini/config/mcp_config.json`.
 
 ## Upgrade Existing Integrations
 

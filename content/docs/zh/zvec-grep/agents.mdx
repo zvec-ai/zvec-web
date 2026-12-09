@@ -17,9 +17,20 @@ zg --install --target codex --yes
 zg --install --target claude --target cursor --yes
 ```
 
-支持的目标包括 `codex`、`claude`、`qwen`、`qoder`、`opencode`、`cursor`、`copilot`、`vscode`、`grok`、`pi`、`all` 和 `auto`。安装器会保留 Zvec-Grep 管理块之外的配置。安装后请重启 Agent 或新建会话。
+支持的目标包括 `codex`、`claude`、`qwen`、`qoder`、`opencode`、`cursor`、`copilot`、`vscode`、`grok`、`pi`、`antigravity`、`all` 和 `auto`。安装器会保留 Zvec-Grep 管理块之外的配置。安装后请重启 Agent 或新建会话。
 
 默认 stdio 连接会自动管理本地服务，无需手动配置 Server。
+
+### Antigravity
+
+安装和卸载时都可以用 `agy` 作为 `antigravity` 的简写。CLI 和 IDE 共用一份配置。
+
+```bash
+zg --install --target agy --yes
+agy mcp list
+```
+
+使用 HTTP 时，在安装命令中加上 `--mcp-transport http`。如果服务需要认证，请在 Antigravity 的全局配置 `~/.gemini/config/mcp_config.json` 中设置请求头。
 
 ## 升级已有接入
 
