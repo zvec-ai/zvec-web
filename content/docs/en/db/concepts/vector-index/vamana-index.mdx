@@ -1,11 +1,42 @@
 ---
 title: Vamana Index
-description: Configure Vamana, an in-memory graph index, with optional scalar quantization and query refinement in Python.
+description: Understand Vamana's origins and differences from HNSW, then configure its in-memory graph, quantization, and refinement in Python.
 ---
 
 Vamana is a single-layer graph index for approximate nearest neighbor search. Zvec's **Vamana** index searches the graph in memory, whereas [DiskANN](../diskann-index/) uses a Vamana graph but reads graph and vector data from disk on demand. Evaluate Vamana alongside [HNSW](../hnsw-index/) when the index fits in memory and query latency matters.
 
 The Python examples and options below target Zvec v0.9.0.
+
+## Origin
+
+Vamana was introduced by Subramanya et al. in the NeurIPS 2019 paper [DiskANN: Fast Accurate Billion-point Nearest Neighbor Search on a Single Node](https://proceedings.neurips.cc/paper_files/paper/2019/hash/09853c7fb1d3f8ee67a61b6bf4a7f8e6-Abstract.html). It is the graph algorithm underlying DiskANN, but can also be used for in-memory search. **Vamana is not synonymous with disk-based search**: in Zvec, `VamanaIndexParam` selects the in-memory index, while `DiskAnnIndexParam` selects the disk-based index.
+
+## How It Works
+
+Vamana aims to build a graph that is easy to navigate, not simply connect every vector to its closest neighbors.
+
+1. **Find candidates.** During construction, graph search collects candidate neighbors for each vector.
+2. **Prune redundant edges.** `RobustPrune` keeps a bounded set of neighbors, considering whether an already selected neighbor can provide a route to another candidate. This balances nearby connections with connections to other regions of the data, instead of filling the graph with similar local edges. `alpha` controls this pruning; a larger value relaxes the redundancy criterion, subject to the degree limit.
+3. **Refine the graph.** Zvec enables two-pass construction by default: the first pass uses `alpha=1`, and the second revisits the graph with the configured `alpha`.
+4. **Search one layer.** Queries start from an entry point and explore promising neighbors with a bounded candidate list. After building the graph, Zvec chooses an entry point near the dataset's centroid. `ef_search` controls search breadth; there are no upper layers to descend through.
+
+## Vamana vs. HNSW
+
+Both are graph-based ANN indexes. Their main difference is how they organize navigation and select edges, not whether they support vector compression.
+
+| Aspect | Vamana in Zvec | HNSW in Zvec |
+| --- | --- | --- |
+| Graph structure | One directed graph with bounded outgoing degree | Multiple layers; sparse upper layers guide navigation to a dense base layer |
+| Query navigation | Starts from an entry point and searches the same graph throughout | Greedily descends upper layers, then searches a candidate list at the base layer |
+| Neighbor selection | `RobustPrune` with an explicit `alpha` parameter | A neighbor-selection heuristic that favors diverse connections at each layer |
+| Main build knobs | `max_degree`, `search_list_size`, `alpha`, `two_pass_build` | `m`, `ef_construction` |
+| Search breadth | `VamanaQueryParam(ef_search=...)` | `HnswQueryParam(ef=...)` |
+| Graph overhead | No upper-layer links, but size still depends on degree | Stores upper-layer links in addition to base-layer links |
+| Compression and refinement | Supports scalar quantization, uniform UINT4/UINT7/UINT8, and Flat refinement | Supports these options too, as well as PQ and the dedicated HNSW-RaBitQ index |
+
+**How to choose:** Use HNSW as a general-purpose baseline. Evaluate Vamana when you want explicit control over pruning and a single-layer graph, especially with the quantized configurations shown below. A single layer does not guarantee lower memory or faster queries: a higher degree, wider search, or two-pass construction can offset that advantage.
+
+Compare both indexes at the **same target recall**, with the same distance metric, vector encoding, reference precision, and refinement settings. Measure build time, query latency or QPS, and total memory; equal values of `m` and `max_degree`, or `ef` and `ef_search`, do not imply equivalent graphs or search work.
 
 ## Build Parameters
 
