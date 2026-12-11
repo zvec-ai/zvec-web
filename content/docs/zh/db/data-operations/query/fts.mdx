@@ -584,12 +584,60 @@ Token 过滤器在分词后按 `filters` 数组顺序应用。索引构建和查
 | `"lowercase"` | 将 Token 转换为 Unicode 小写。 |
 | `"ascii_folding"` | 将 Unicode 字符折叠为 ASCII 等价形式。 |
 | `"stemmer"` | 使用 Snowball 词干提取器归一化词形。 |
+| `"code"` | 为代码标识符生成完整词项和子词。 |
 
 英文文本通常可以使用 `lowercase`、`stemmer` 组合，让大小写和词形变化不影响匹配。类英文文本或包含重音符号的文本还可以加入 `ascii_folding`，以获得重音无关匹配。
 
 ### Lowercase 过滤器
 
 `"lowercase"` 将所有 Token 转换为 Unicode 小写。
+
+### Code 过滤器
+
+`code` 在分词器输出的每个 Token 内按大小写变化和下划线拆分标识符。**与 `lowercase` 配合使用时，`code` 必须放在前面**，以便在转为小写前识别驼峰和缩写边界。
+
+```python tab="Python" title="为代码字段配置全文索引" tab-group="code-demo"
+import zvec
+
+code_field = zvec.FieldSchema(
+    name="symbol",
+    data_type=zvec.DataType.STRING,
+    index_param=zvec.FtsIndexParam(
+        tokenizer_name="standard",
+        filters=["code", "lowercase"],
+    ),
+)
+```
+
+```ts tab="Node.js" title="为代码字段配置全文索引"
+import { ZVecDataType, ZVecIndexType, type ZVecFieldSchema } from "@zvec/zvec";
+
+const codeField: ZVecFieldSchema = {
+    name: "symbol",
+    dataType: ZVecDataType.STRING,
+    indexParams: {
+        indexType: ZVecIndexType.FTS,
+        tokenizerName: "standard",
+        filters: ["code", "lowercase"]
+    }
+};
+```
+
+冒号等标点会分隔词项，两侧的字母或数字都可独立检索。仅含符号的 Token 会被过滤。
+
+| 字段内容 | 可检索的词项 |
+| --- | --- |
+| `getHTTP_response` | `gethttpresponse`、`get`、`http`、`response` |
+| `base64Encode` | `base64encode`、`base64`、`encode` |
+| `__deepcopy__` | `deepcopy`（只生成一次） |
+| `abc:80` | `abc`、`80` |
+| `___`、`+` 或 `()` | 无 |
+
+例如，`match_string="http"` 可以找到 `getHTTP_response` 和 `getHttpResponse`。在已有字段上启用 `code` 后，需要重建全文索引。
+
+<Callout className="text-base" type="warn">
+  启用 `code` 的字段不支持精确短语匹配。在 `query_string` 中使用双引号短语会返回 `InvalidArgument`。
+</Callout>
 
 ### ASCII Folding 过滤器
 
