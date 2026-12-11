@@ -388,9 +388,26 @@ const vectorSchema: ZVecVectorSchema = {  // [!code highlight]
 
 </Accordion>
 
-<Accordion title="Vamana 索引示例（Python）" id="vamana-example">
+<Accordion title="Vamana 索引示例" id="vamana-example">
 
-在 `VectorSchema.index_param` 中使用 `zvec.VamanaIndexParam()` 创建 Vamana 内存图索引。完整的 Schema、均匀量化建图和查询流程参见 [Vamana Python 示例](../../../concepts/vector-index/vamana-index/#python-example)。
+使用 `VamanaIndexParam()` 配置 [Vamana 索引](../../../concepts/vector-index/vamana-index/)。均匀 UINT4 要求使用 L2 距离的稠密 FP32 字段。写入数据后，调用 `collection.optimize()` 训练并构建量化索引。
+
+```python tab="Python" title="定义向量 embedding" tab-group="code-demo"
+import zvec
+
+vector_schema = zvec.VectorSchema(
+    name="dense_embedding",
+    data_type=zvec.DataType.VECTOR_FP32,
+    dimension=768,
+    index_param=zvec.VamanaIndexParam(
+        metric_type=zvec.MetricType.L2,
+        max_degree=64,
+        search_list_size=100,
+        alpha=1.2,
+        quantize_type=zvec.QuantizeType.UNIFORM_UINT4,
+    ),
+)
+```
 
 </Accordion>
 

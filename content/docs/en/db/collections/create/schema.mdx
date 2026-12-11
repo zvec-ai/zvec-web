@@ -388,9 +388,26 @@ const vectorSchema: ZVecVectorSchema = {  // [!code highlight]
 
 </Accordion>
 
-<Accordion title="Vamana Index Example (Python)" id="vamana-example">
+<Accordion title="Vamana Index Example" id="vamana-example">
 
-Use `zvec.VamanaIndexParam()` in `VectorSchema.index_param` to create an in-memory Vamana graph. See the [Vamana Python example](../../../concepts/vector-index/vamana-index/#python-example) for a complete schema, index build, and query with uniform quantization.
+Use `VamanaIndexParam()` to configure a [Vamana index](../../../concepts/vector-index/vamana-index/). Uniform UINT4 requires a dense FP32 field with L2 distance. After inserting data, call `collection.optimize()` to train and build the quantized index.
+
+```python tab="Python" title="Define a vector embedding" tab-group="code-demo"
+import zvec
+
+vector_schema = zvec.VectorSchema(
+    name="dense_embedding",
+    data_type=zvec.DataType.VECTOR_FP32,
+    dimension=768,
+    index_param=zvec.VamanaIndexParam(
+        metric_type=zvec.MetricType.L2,
+        max_degree=64,
+        search_list_size=100,
+        alpha=1.2,
+        quantize_type=zvec.QuantizeType.UNIFORM_UINT4,
+    ),
+)
+```
 
 </Accordion>
 

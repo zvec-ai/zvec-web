@@ -33,7 +33,7 @@ In Zvec Python v0.9.0, `UNIFORM_UINT4`, `UNIFORM_UINT7`, and `UNIFORM_UINT8` use
 
 Set `quantize_type` on `HnswIndexParam` or `VamanaIndexParam` and call `collection.optimize()` after inserting data to train and build the quantized graph. New data can be searched before optimization, but it does not yet use that quantized graph. Use `UNIFORM_UINT4` to reduce the graph's vector footprint further, then measure whether increasing search breadth or enabling refinement recovers enough recall for your workload.
 
-`UNIFORM_UINT8` is a **graph quantizer**. It is not `DataType.VECTOR_UINT8`, which selects how Flat reference vectors are stored when passed as `flat_data_type`. See the [Vamana Python example](../../vamana-index/#python-example).
+See the [Vamana schema example](../../../../collections/create/schema/#vamana-example) for a uniform UINT4 configuration.
 
 ## Enabling Quantization
 

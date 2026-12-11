@@ -1,28 +1,15 @@
 ---
 title: Vamana Index
-description: Understand Vamana's origins and differences from HNSW, then configure its in-memory graph, quantization, and refinement in Python.
+description: Compare Vamana with HNSW and configure its in-memory graph index and vector quantization.
 ---
+
+import { CodeExampleLinkButton, PythonLinkButton } from '@/components/LinkButton';
 
 Vamana is a single-layer graph index for approximate nearest neighbor search. Zvec's **Vamana** index searches the graph in memory, whereas [DiskANN](../diskann-index/) uses a Vamana graph but reads graph and vector data from disk on demand. Evaluate Vamana alongside [HNSW](../hnsw-index/) when the index fits in memory and query latency matters.
 
-The Python examples and options below target Zvec v0.9.0.
-
-## Origin
-
-Vamana was introduced by Subramanya et al. in the NeurIPS 2019 paper [DiskANN: Fast Accurate Billion-point Nearest Neighbor Search on a Single Node](https://proceedings.neurips.cc/paper_files/paper/2019/hash/09853c7fb1d3f8ee67a61b6bf4a7f8e6-Abstract.html). It is the graph algorithm underlying DiskANN, but can also be used for in-memory search. **Vamana is not synonymous with disk-based search**: in Zvec, `VamanaIndexParam` selects the in-memory index, while `DiskAnnIndexParam` selects the disk-based index.
-
-## How It Works
-
-Vamana aims to build a graph that is easy to navigate, not simply connect every vector to its closest neighbors.
-
-1. **Find candidates.** During construction, graph search collects candidate neighbors for each vector.
-2. **Prune redundant edges.** `RobustPrune` keeps a bounded set of neighbors, considering whether an already selected neighbor can provide a route to another candidate. This balances nearby connections with connections to other regions of the data, instead of filling the graph with similar local edges. `alpha` controls this pruning; a larger value relaxes the redundancy criterion, subject to the degree limit.
-3. **Refine the graph.** Zvec enables two-pass construction by default: the first pass uses `alpha=1`, and the second revisits the graph with the configured `alpha`.
-4. **Search one layer.** Queries start from an entry point and explore promising neighbors with a bounded candidate list. After building the graph, Zvec chooses an entry point near the dataset's centroid. `ef_search` controls search breadth; there are no upper layers to descend through.
-
 ## Vamana vs. HNSW
 
-Both are graph-based ANN indexes. Their main difference is how they organize navigation and select edges, not whether they support vector compression.
+Both are graph-based ANN indexes. Their main difference is how they organize navigation and select edges.
 
 | Aspect | Vamana in Zvec | HNSW in Zvec |
 | --- | --- | --- |
@@ -30,90 +17,46 @@ Both are graph-based ANN indexes. Their main difference is how they organize nav
 | Query navigation | Starts from an entry point and searches the same graph throughout | Greedily descends upper layers, then searches a candidate list at the base layer |
 | Neighbor selection | `RobustPrune` with an explicit `alpha` parameter | A neighbor-selection heuristic that favors diverse connections at each layer |
 | Main build knobs | `max_degree`, `search_list_size`, `alpha`, `two_pass_build` | `m`, `ef_construction` |
-| Search breadth | `VamanaQueryParam(ef_search=...)` | `HnswQueryParam(ef=...)` |
 | Graph overhead | No upper-layer links, but size still depends on degree | Stores upper-layer links in addition to base-layer links |
-| Compression and refinement | Supports scalar quantization, uniform UINT4/UINT7/UINT8, and Flat refinement | Supports these options too, as well as PQ and the dedicated HNSW-RaBitQ index |
 
-**How to choose:** Use HNSW as a general-purpose baseline. Evaluate Vamana when you want explicit control over pruning and a single-layer graph, especially with the quantized configurations shown below. A single layer does not guarantee lower memory or faster queries: a higher degree, wider search, or two-pass construction can offset that advantage.
+**How to choose:** Use HNSW as a general-purpose baseline. Evaluate Vamana when you want explicit control over pruning and a single-layer graph. A single layer does not guarantee lower memory or faster queries: a higher degree, wider search, or two-pass construction can offset that advantage.
 
-Compare both indexes at the **same target recall**, with the same distance metric, vector encoding, reference precision, and refinement settings. Measure build time, query latency or QPS, and total memory; equal values of `m` and `max_degree`, or `ef` and `ef_search`, do not imply equivalent graphs or search work.
+Compare both indexes at the **same target recall**, with the same distance metric and vector encoding. Measure build time, query latency or QPS, and total memory; equal values of `m` and `max_degree` do not imply equivalent graphs.
 
 ## Build Parameters
+
+<div className="flex flex-row flex-wrap gap-3 items-center">
+  <CodeExampleLinkButton url="../../../collections/create/schema/#vamana-example" label="Code Example" />
+  <PythonLinkButton url="/api-reference/python/params/#zvec.model.param.VamanaIndexParam" label="Python API Reference" />
+</div>
 
 Set `zvec.VamanaIndexParam` on the vector field. Vamana supports `IP` (default), `L2`, and `COSINE`. The uniform unsigned quantizers require `L2` and a dense `VECTOR_FP32` field.
 
 | Parameter | Default | Description |
 | --- | --- | --- |
+| `metric_type` | `IP` | Distance metric used to compare vectors. Choose based on your embedding model. |
 | `max_degree` | `64` | Maximum number of outgoing neighbors per node. More edges can improve recall but increase graph size and build time. |
 | `search_list_size` | `100` | Candidate list size during graph construction. A larger list lets the builder consider more neighbors. |
 | `alpha` | `1.2` | Controls how aggressively graph edges are pruned. |
 | `two_pass_build` | `True` | Runs a second graph construction pass. Disabling it can save build time; check the effect on recall. |
 | `saturate_graph` | `False` | Fills remaining neighbor slots from available candidates after pruning when `alpha > 1`. |
-| `quantize_type` | `UNDEFINED` | Graph vector encoding. Use `FP16`, `INT8`, `INT4`, or one of the [uniform unsigned types](../quantization/scalar-quantization/), or leave quantization off. |
-| `use_contiguous_memory` | `False` | Uses a contiguous memory arena for the graph to improve locality. |
+| `quantize_type` | `UNDEFINED` | Vector quantization. Use `FP16`, `INT8`, `INT4`, or one of the [uniform unsigned types](../quantization/scalar-quantization/), or leave quantization off. |
 
 ## Query Parameters
+
+<div className="flex flex-row flex-wrap gap-3 items-center">
+  <CodeExampleLinkButton url="../../../data-operations/query/single-vector/#vamana-example" label="Code Example" />
+  <PythonLinkButton url="/api-reference/python/params/#zvec.model.param.VamanaQueryParam" label="Python API Reference" />
+</div>
 
 Pass `zvec.VamanaQueryParam` as `param` to `zvec.Query`. Start by tuning `ef_search` on representative queries before rebuilding the graph with different build parameters.
 
 | Parameter | Default | Description |
 | --- | --- | --- |
 | `ef_search` | `200` | Search-time candidate list size. Increasing it usually improves recall at the cost of latency. |
-| `is_using_refiner` | `False` | Re-scores candidates from a quantized dense index with the Flat reference vectors. |
+| `is_using_refiner` | `False` | Re-scores candidates from a quantized dense index to improve result accuracy. |
 | `scale_factor` | `0.0` | When refinement is enabled, `0.0` uses the larger of `topk` and `ef_search` as the candidate budget. A positive value sets the budget relative to `topk`, with at least `topk` candidates requested. |
-
-## Refinement and Flat Storage
-
-For quantized HNSW and Vamana, `flat_data_type` controls the physical representation of the Flat reference vectors separately from the graph's `quantize_type`. The logical field in `VectorSchema` remains `VECTOR_FP32`.
-
-- `DataType.VECTOR_FP32` (default) retains full-precision references.
-- `DataType.VECTOR_FP16` reduces reference precision and size. Choose it only if half precision is sufficient for refinement and vector retrieval.
-- `DataType.VECTOR_UINT8` stores one unsigned byte per dimension and supports only `L2`. To preserve values, use byte-valued data for both inserts and queries: integers in `[0, 255]`, even when passed as floats. Flat conversion truncates fractional values and clips out-of-range values; it does not scale embeddings to fit.
-
-Set `use_flat_contiguous_memory=True` to use contiguous storage for the references, independently of `use_contiguous_memory` for the graph. Reduced-precision Flat storage affects refinement scores and the vectors returned by `fetch()` or `query(include_vector=True)`. Uniform quantizers also learn from the stored reference values when the quantized graph is built.
 
 ## Read-Only Queries
 
 If you only need IDs and scores, open the collection with `CollectionOption(read_only=True)` and query without a filter, with `output_fields=[]` and `include_vector=False`. Eligible single-segment HNSW and Vamana queries can use a faster path; other queries automatically use the general path.
-
-## Python Example
-
-This example uses the `UNIFORM_UINT4` graph and `VECTOR_UINT8` references from the ANN-Benchmarks adapter's SIFT configuration. For arbitrary FP32 embeddings, leave `flat_data_type` at its default rather than copying the byte storage setting.
-
-```python
-from tempfile import TemporaryDirectory
-
-import zvec
-
-index = zvec.VamanaIndexParam(
-    metric_type=zvec.MetricType.L2,
-    max_degree=48,
-    search_list_size=300,
-    alpha=1.5,
-    quantize_type=zvec.QuantizeType.UNIFORM_UINT4,
-    use_contiguous_memory=True,
-    flat_data_type=zvec.DataType.VECTOR_UINT8,
-    use_flat_contiguous_memory=True,
-)
-schema = zvec.CollectionSchema(
-    name="vamana_example",
-    vectors=zvec.VectorSchema("embedding", zvec.DataType.VECTOR_FP32, 32, index_param=index),
-)
-vectors = [[float((i * (d + 1) + d) % 256) for d in range(32)] for i in range(128)]
-
-with TemporaryDirectory() as directory:
-    collection = zvec.create_and_open(path=f"{directory}/vectors", schema=schema)
-    try:
-        collection.insert([zvec.Doc(id=str(i), vectors={"embedding": v}) for i, v in enumerate(vectors)])
-        collection.optimize()
-        query = zvec.Query(
-            "embedding",
-            vector=vectors[0],
-            param=zvec.VamanaQueryParam(ef_search=24, is_using_refiner=True, scale_factor=2.0),
-        )
-        hits = collection.query(query, topk=10, output_fields=[])
-    finally:
-        collection.close()
-```
-
-The [ANN-Benchmarks adapter](https://github.com/JalinWang/ann-benchmarks/tree/zvec-adapter-pr) also tests `UNIFORM_UINT7` without refinement for SIFT (labeled `UniformInt8` in its config), and per-vector `INT8` graph quantization with `VECTOR_FP16` references and optional refinement for GIST. These are dataset-specific configurations, not recommended defaults.

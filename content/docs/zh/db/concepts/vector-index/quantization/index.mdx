@@ -22,8 +22,6 @@ title: 量化
 
 默认情况下，**Zvec 同时存储原始向量及其量化版本**。量化编码可减少检索时的向量内存占用，但磁盘总占用可能增加。PQ 训练仍需读取原始向量，查询精排则读取参考向量来重新计算候选分数。
 
-对于 HNSW 和 Vamana，通过 `flat_data_type` 选择低精度 Flat 存储会改变参考向量的表示。`fetch()` 或 `query(include_vector=True)` 返回的向量也会反映实际存储精度。详见 [Vamana 精排与 Flat 存储](../vamana-index/#refinement-and-flat-storage)。
-
 ## 量化类型
 
 Zvec 提供两类量化方法：**标量量化（SQ）**对每个维度独立编码，**乘积量化（PQ）**则对子向量中的一组维度联合编码。

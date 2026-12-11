@@ -22,8 +22,6 @@ This transformation approximates vectors using compact per-dimension or subvecto
 
 By default, **Zvec stores both the original vectors and their quantized versions**. Overall on-disk storage may increase, even though the codes can reduce vector memory usage during search. PQ training still requires original vectors, and query refinement reads reference vectors to re-score candidates.
 
-For HNSW and Vamana, opting into reduced-precision Flat storage via `flat_data_type` changes the reference representation. Vectors returned by `fetch()` or `query(include_vector=True)` reflect the stored precision. See [Vamana refinement](../vamana-index/#refinement-and-flat-storage).
-
 ## Quantization Types
 
 Zvec provides two families of quantization. **Scalar Quantization (SQ)** encodes each dimension independently, while **Product Quantization (PQ)** jointly encodes groups of dimensions as subvectors.

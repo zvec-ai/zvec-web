@@ -510,6 +510,26 @@ console.log(result);
 
 </Accordion>
 
+<Accordion title="Vamana Index Example" id="vamana-example">
+
+If `dense_embedding` uses a [Vamana](../../../concepts/vector-index/vamana-index/) index, adjust `ef_search` to balance recall and query latency.
+
+```python tab="Python" title="Query with index-specific parameters" tab-group="code-demo"
+import zvec
+
+result = collection.query(
+    queries=zvec.Query(
+        field_name="dense_embedding",
+        vector=[0.1] * 768,
+        param=zvec.VamanaQueryParam(ef_search=200),
+    ),
+    topk=10,
+)
+print(result)
+```
+
+</Accordion>
+
 <Accordion title="DiskANN Index Example" id="diskann-example">
 
 If `dense_embedding` uses a [DiskANN](../../../concepts/vector-index/diskann-index/) index, you can adjust the `list_size` parameter like this:

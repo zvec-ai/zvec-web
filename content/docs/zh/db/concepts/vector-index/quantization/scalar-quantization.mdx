@@ -39,7 +39,7 @@ import { CodeExampleLinkButton, PythonLinkButton, NodeJSLinkButton } from '@/com
 
 在 `HnswIndexParam` 或 `VamanaIndexParam` 中设置 `quantize_type`，插入数据后调用 `collection.optimize()`，训练并构建量化图。新写入的数据在 Optimize 前也可查询，但此时尚未使用该量化图。如果选用 `UNIFORM_UINT4` 进一步缩小图索引的向量表示，可以实测增大搜索候选池或开启精排能否满足召回要求。
 
-`UNIFORM_UINT8` 是**图索引的量化方式**，不同于通过 `flat_data_type` 设置的 `DataType.VECTOR_UINT8`；后者选择 Flat 参考向量的存储格式。参见 [Vamana Python 示例](../../vamana-index/#python-example)。
+均匀 UINT4 的配置方式参见 [Vamana Schema 示例](../../../../collections/create/schema/#vamana-example)。
 
 ## 启用量化
 
