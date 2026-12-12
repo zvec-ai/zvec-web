@@ -482,6 +482,29 @@ try (IndexParams ivfRabitq = IndexParams.createIvfRabitq(   // [!code highlight]
 
 </Accordion>
 
+<Accordion title="Vamana 索引示例" id="vamana-example">
+
+使用 `VamanaIndexParam()` 配置 [Vamana 索引](../../../concepts/vector-index/vamana-index/)。均匀 UINT4 要求使用 L2 距离的稠密 FP32 字段。写入数据后，调用 `collection.optimize()` 训练并构建量化索引。
+
+```python tab="Python" title="定义向量 embedding" tab-group="code-demo"
+import zvec
+
+vector_schema = zvec.VectorSchema(
+    name="dense_embedding",
+    data_type=zvec.DataType.VECTOR_FP32,
+    dimension=768,
+    index_param=zvec.VamanaIndexParam(
+        metric_type=zvec.MetricType.L2,
+        max_degree=64,
+        search_list_size=100,
+        alpha=1.2,
+        quantize_type=zvec.QuantizeType.UNIFORM_UINT4,
+    ),
+)
+```
+
+</Accordion>
+
 <Accordion title="DiskANN 索引示例" id="diskann-example">
 
 使用 `DiskAnnIndexParam()` 配置 [DiskANN 索引](../../../concepts/vector-index/diskann-index/)。

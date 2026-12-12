@@ -434,6 +434,11 @@ print(result)
       icon={<Settings2 className="text-purple-300" />}
     />
     <Card
+      title="Vamana 查询参数"
+      href="../../../concepts/vector-index/vamana-index/#查询参数"
+      icon={<Settings2 className="text-purple-300" />}
+    />
+    <Card
       title="DiskANN 查询参数"
       href="../../../concepts/vector-index/diskann-index/#索引查询参数"
       icon={<Settings2 className="text-purple-300" />}
@@ -665,6 +670,26 @@ try (VectorQuery query = new VectorQuery();   // [!code highlight]
     List<Doc> result = collection.query(query);
     Doc.freeDocs(result);
 }
+```
+
+</Accordion>
+
+<Accordion title="Vamana 索引示例" id="vamana-example">
+
+如果 `dense_embedding` 使用 [Vamana](../../../concepts/vector-index/vamana-index/) 索引，可通过调整 `ef_search` 平衡召回率和查询延迟。
+
+```python tab="Python" title="使用索引特定参数查询" tab-group="code-demo"
+import zvec
+
+result = collection.query(
+    queries=zvec.Query(
+        field_name="dense_embedding",
+        vector=[0.1] * 768,
+        param=zvec.VamanaQueryParam(ef_search=200),
+    ),
+    topk=10,
+)
+print(result)
 ```
 
 </Accordion>
