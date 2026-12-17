@@ -165,6 +165,14 @@ Bearer HTTP models honor `--api-key` for both indexing and queries, including wh
 
 Credential persistence matches Qwen: `--api-key` supplied during `zg --index` is saved encrypted in the workspace (`.zvec-grep/manifest.json` with `.zvec-grep/credentials.key`), while `--api-key` supplied on a query is temporary for that run and is not saved. When authenticating through `apiKeyEnv`, only the variable name is saved, not the secret. Because `http/` models do not belong to a built-in provider, `providers.<provider>.apiKey` and generic environment variables such as `ZVEC_GREP_API_KEY` do not apply. Do not put keys in the endpoint URL.
 
+Services behind a gateway may need extra request headers, for example for routing, attribution, or an access service token. Add them with `headers`:
+
+```json
+"headers": { "X-Gateway-Route": "embeddings" }
+```
+
+zg sends these headers with indexing and query requests to the endpoint currently configured for the model. An index saved with a different endpoint, or a different `--endpoint` on the command line, does not receive them. In server mode the daemon reads them from its own global configuration. Configure `Authorization` with `auth` and `apiKeyEnv` instead. Headers set by zg or its HTTP client (`Authorization`, `Content-Type`, `Content-Length`, `Host`, `Connection`, `Transfer-Encoding`, `traceparent`, `tracestate`, and `baggage`) are rejected, as are names repeated with different capitalization. Header values are not saved with the index and are not included in error messages.
+
 ### Limits and request format
 
 The request contains `model` and `input`. Responses must contain one indexed `data[].embedding` numeric vector per input. zg restores input order and rejects missing or duplicate indices, invalid dimensions, and non-finite values.
@@ -177,6 +185,7 @@ The request contains `model` and `input`. Responses must contain one indexed `da
 | `maxInputTokens` | Required | Input budget used for chunking; choose a limit suitable for the service's tokenizer. |
 | `auth` | Required | `none` or `bearer`. |
 | `apiKeyEnv` | None | Optional fallback environment variable for `bearer`; not allowed with `none`. |
+| `headers` | None | Extra request headers as name-value strings. |
 | `metric` | `cosine` | `cosine`, `dot_product`, or `euclidean`. |
 | `maxBatchSize` | `1` | Maximum inputs in one request. |
 | `timeoutMs` | `60000` | Per-request timeout in milliseconds. |
@@ -192,6 +201,8 @@ All numeric limits must be positive. Control indexing concurrency with `--embedd
 The model definition and resolved endpoint are saved with the index. Editing or removing the global model entry does not silently change an existing index's embedding space; searches and refreshes use the saved definition, including after a daemon restart. Bearer credentials continue to resolve from an explicit `--api-key`, the workspace's encrypted key, or the saved `apiKeyEnv` variable.
 
 This applies to every saved model field, including limits, timeout, request format, and authentication settings. To change any saved field or the endpoint, update the global entry and rebuild explicitly. Updating the secret via `--api-key` or changing the value of the same `apiKeyEnv` variable does not require a rebuild; changing `auth` or the saved `apiKeyEnv` name does. If the workspace already has a key saved via `--api-key`, that saved key is carried across rebuilds and takes precedence over `apiKeyEnv`; pass a new `--api-key` when indexing to replace it.
+
+`headers` are the exception: they are read from the global entry on each run and are not saved with the index, so edits take effect without a rebuild as long as the endpoint stays the same, and removing the global entry stops sending them. When a model has headers, `zg --config model set <model> --endpoint <url>` does not switch it to a different endpoint; edit the endpoint and headers together in the configuration file.
 
 ```bash
 zg --index --rebuild --embedding http/my-embedding --allow-remote

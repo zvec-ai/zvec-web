@@ -165,6 +165,14 @@ Bearer HTTP 模型在索引和查询时均支持 `--api-key`（包括 CLI 将请
 
 凭据保存策略与 Qwen 一致：`zg --index` 传入的 `--api-key` 会加密保存在工作区（`.zvec-grep/manifest.json` 与 `.zvec-grep/credentials.key`），查询时传入的 `--api-key` 仅对本次执行生效，不会保存。通过 `apiKeyEnv` 认证时只保存变量名，不保存密钥。由于 `http/` 模型不属于内置 Provider，`providers.<provider>.apiKey` 和 `ZVEC_GREP_API_KEY` 等通用环境变量不会生效。不要把密钥放入 Endpoint URL。
 
+通过网关访问的服务可能需要额外的请求头，例如用于路由、调用方标识，或传递访问控制所需的服务令牌。可以用 `headers` 添加：
+
+```json
+"headers": { "X-Gateway-Route": "embeddings" }
+```
+
+索引和查询时，zg 只向该模型当前配置的 Endpoint 发送这些请求头。如果索引保存的是其他 Endpoint，或在命令行用 `--endpoint` 指定了其他 Endpoint，则不会发送。server 模式下由 daemon 从自身的全局配置读取。`Authorization` 请改用 `auth` 和 `apiKeyEnv` 配置。zg 或其 HTTP 客户端设置的请求头（`Authorization`、`Content-Type`、`Content-Length`、`Host`、`Connection`、`Transfer-Encoding`、`traceparent`、`tracestate` 和 `baggage`）会被拒绝，仅大小写不同的重复名称也会被拒绝。请求头的值不会随索引保存，也不会出现在错误信息中。
+
 ### 限制与请求格式
 
 请求包含 `model` 和 `input`。响应必须为每个输入返回一个带索引的 `data[].embedding` 数值向量。zg 会恢复输入顺序，并拒绝索引缺失、重复、维度错误或包含非有限数值的响应。
@@ -177,6 +185,7 @@ Bearer HTTP 模型在索引和查询时均支持 `--api-key`（包括 CLI 将请
 | `maxInputTokens` | 必填 | 用于分块的输入预算，应按服务的 tokenizer 设置合适的上限。 |
 | `auth` | 必填 | `none` 或 `bearer`。 |
 | `apiKeyEnv` | 无 | `bearer` 的可选回退环境变量；`none` 不允许设置。 |
+| `headers` | 无 | 额外请求头，名称和值均为字符串。 |
 | `metric` | `cosine` | `cosine`、`dot_product` 或 `euclidean`。 |
 | `maxBatchSize` | `1` | 单次请求的最大输入数量。 |
 | `timeoutMs` | `60000` | 单次请求超时，单位为毫秒。 |
@@ -192,6 +201,8 @@ Bearer HTTP 模型在索引和查询时均支持 `--api-key`（包括 CLI 将请
 模型定义和解析后的 Endpoint 会随索引保存。修改或删除全局条目不会静默改变已有索引的向量空间；搜索与刷新沿用保存的定义，daemon 重启后也是如此。Bearer 凭据继续按显式 `--api-key`、工作区加密保存的密钥和已保存 `apiKeyEnv` 变量的顺序解析。
 
 这适用于所有已保存的模型字段，包括限制、超时、请求格式和认证设置。如需更改任何已保存字段或 Endpoint，请修改全局条目并显式重建。通过 `--api-key` 更新密钥或更改同一 `apiKeyEnv` 环境变量的值时无需重建；更改 `auth` 或已保存的 `apiKeyEnv` 变量名则需要重建。如果工作区已通过 `--api-key` 保存了密钥，重建后仍会保留该密钥并优先于 `apiKeyEnv` 使用；如需替换，请在索引时传入新的 `--api-key`。
+
+`headers` 是例外：每次运行都从全局条目读取，不随索引保存。因此只要 Endpoint 不变，修改后无需重建即可生效；删除全局条目后也不再发送。模型配置了请求头时，`zg --config model set <model> --endpoint <url>` 不会将其切换到其他 Endpoint；请在配置文件中同时修改 Endpoint 和请求头。
 
 ```bash
 zg --index --rebuild --embedding http/my-embedding --allow-remote
