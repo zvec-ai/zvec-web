@@ -57,11 +57,16 @@ zg "plugin lifecycle" -g "src/**" -g "!src/generated/**" -t ts
 | `--limit <n>` | Maximum results per query group |
 | `--preview none\|short\|full\|detail` | Source previews; `detail` adds metadata, outlines, and file grouping |
 | `--debug` / `--trace` | Query and per-hit diagnostics |
-| `--refresh background\|wait\|off` | Index freshness policy |
+| `--refresh background\|wait\|off` | Choose when to refresh the index |
+| `--check-workspace` | Check workspace freshness and report it on stderr (direct or auto mode) |
 
 Output defaults to `--preview short` in terminals, pipes, and redirected files. `full` includes all available content of each retrieved item; it does not fetch an entire file.
 
-Indexed results report `fresh` or `possibly_stale`. Refresh defaults to `background` in server mode and `off` in direct mode; direct mode cannot refresh in the background. Use `--refresh wait` when changes must be indexed before searching.
+CLI indexed searches omit workspace freshness by default. Add `--check-workspace` to compare the workspace with the index used for the query, including files outside the results. The CLI prints `status: fresh` or `status: possibly_stale` on stderr. With this option, `auto` uses direct mode. For an explicit `server` query, switch to `--mode direct` to run the check.
+
+`--refresh` controls index updates independently. Server mode defaults to `background` and direct mode defaults to `off` and treats `background` as `off`. Use `--refresh wait` to wait for the refresh before searching.
+
+MCP `zvec_grep_search` enables `checkWorkspace` by default. The daemon searches the existing index and uses watcher events and the status of matching files to report freshness. Reporting adds no workspace scan to the query. Pending changes, changes observed during the search, or a stale hit produce `freshness: possibly_stale`. A running watcher that has completed reconciliation and synced all known changes can report `freshness: fresh`. If watcher coverage is missing or reconciliation is pending, the daemon returns the results and omits unconfirmed freshness and file counts. Set `checkWorkspace: false` to show only known drift. `autoUpdate` and `freshness: wait_for_fresh` control index updates independently.
 
 ## Improve Weak Results
 
