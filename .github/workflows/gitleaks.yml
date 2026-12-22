@@ -27,9 +27,16 @@ jobs:
           set -euo pipefail
           [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ && "$PR_NUMBER" =~ ^[0-9]+$ ]]
           git init -q history
-          git -C history fetch --quiet --no-tags --no-recurse-submodules \
-            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" \
-            "$BASE_SHA" "refs/pull/$PR_NUMBER/head:refs/heads/pr"
+          # A newly opened PR can trigger this job before its Git ref is visible.
+          for delay in 0 3 8 15 30; do
+            sleep "$delay"
+            if git -C history fetch --quiet --no-tags --no-recurse-submodules \
+              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" \
+              "$BASE_SHA" "+refs/pull/$PR_NUMBER/head:refs/heads/pr" && \
+              [[ "$(git -C history rev-parse refs/heads/pr)" == "$HEAD_SHA" ]]; then
+              break
+            fi
+          done
           test "$(git -C history rev-parse refs/heads/pr)" = "$HEAD_SHA"
           git -C history merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null
           echo "PR commits: $(git -C history rev-list --count "$BASE_SHA..$HEAD_SHA")"
