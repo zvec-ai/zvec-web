@@ -4,6 +4,7 @@
     "flat-index",
     "hnsw-index",
     "hnsw-rabitq-index",
+    "vamana-index",
     "diskann-index",
     "ivf-index",
     "ivf-rabitq-index",
