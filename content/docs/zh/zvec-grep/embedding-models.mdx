@@ -104,8 +104,7 @@ Provider 凭据只用于访问服务，不等于允许传输数据。可以只�
 ```bash
 zg --index --embedding qwen/text-embedding-v4 --allow-remote
 
-zg --auth grant --capability embedding --scope workspace \
-  --embedding qwen/text-embedding-v4
+zg --auth grant --capability embedding --scope workspace
 ```
 
 使用 `zg --auth status` 查看授权，使用 `zg --auth revoke` 撤销授权。

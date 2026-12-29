@@ -104,8 +104,7 @@ Provider credentials enable access but do not authorize data transfer. Use `--al
 ```bash
 zg --index --embedding qwen/text-embedding-v4 --allow-remote
 
-zg --auth grant --capability embedding --scope workspace \
-  --embedding qwen/text-embedding-v4
+zg --auth grant --capability embedding --scope workspace
 ```
 
 Use `zg --auth status` to inspect grants and `zg --auth revoke` to remove them.
