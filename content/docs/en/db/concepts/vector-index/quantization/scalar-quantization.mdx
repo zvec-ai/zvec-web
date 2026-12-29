@@ -14,6 +14,8 @@ Zvec offers two kinds of SQ, distinguished by how the quantization parameters ar
 | [Per-vector quantization](#per-vector-quantization) | `FP16`, `INT8`, `INT4` | Computed for each vector separately | At insert time |
 | [Uniform quantization](#uniform-quantization) | `UNIFORM_UINT4`, `UNIFORM_UINT7`, `UNIFORM_UINT8` | Trained once from all vectors in the segment and shared | When `optimize()` is called |
 
+**How to choose:** Per-vector quantization is the usual choice. It fits the scale to each vector individually, so its quantization error is lower. Uniform quantization usually has a larger quantization error but computes distances faster; it has the edge when the values across the whole dataset fall in a similar range, that is, when the vectors share a similar distribution.
+
 ## Per-Vector Quantization
 
 Per-vector quantization encodes each vector independently as it is written, so the quantized data is ready for search immediately after insert. Enable any of the three types through `quantize_type` on `HnswIndexParam`, `VamanaIndexParam`, or `IVFIndexParam`.

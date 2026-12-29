@@ -14,6 +14,8 @@ import { CodeExampleLinkButton, PythonLinkButton, NodeJSLinkButton } from '@/com
 | [逐向量量化](#逐向量量化) | `FP16`、`INT8`、`INT4` | 每条向量各自计算 | 数据写入时 |
 | [均匀量化](#均匀量化) | `UNIFORM_UINT4`、`UNIFORM_UINT7`、`UNIFORM_UINT8` | 从分段内全部向量训练出一组共享参数 | 调用 `optimize()` 时 |
 
+**如何选择：** 通常优先使用逐向量量化，它为每条向量单独适配缩放参数，量化误差更小。均匀量化的量化误差通常更大，但计算距离时速度更快；当整个数据集的取值范围比较均匀（各向量的分布相近）时，均匀量化会更有优势。
+
 ## 逐向量量化
 
 逐向量量化在写入每条向量时独立完成编码，因此写入后立即可用于检索。三种类型都可以在 `HnswIndexParam`、`VamanaIndexParam` 或 `IVFIndexParam` 中通过 `quantize_type` 启用。
