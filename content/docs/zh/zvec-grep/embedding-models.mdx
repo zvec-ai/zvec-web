@@ -135,14 +135,19 @@ zg --auth grant --capability embedding --scope workspace \
 }
 ```
 
-通过现有 CLI 参数选择模型：
+使用该模型索引当前工作区：
 
 ```bash
 zg --index --embedding http/my-embedding --allow-remote
+```
+
+也可以将其设为今后新建索引的全局默认模型（可选），已有索引不受影响：
+
+```bash
 zg --config model set http/my-embedding --default
 ```
 
-即使服务运行在 localhost，也需要授权传输内容。可通过 `zg --auth grant --capability embedding --scope workspace --embedding http/my-embedding` 保存工作区授权。MCP 索引配置与索引操作也可以使用相同的模型引用。
+即使服务运行在 localhost，也需要授权传输内容。可通过 `zg --auth grant --capability embedding --scope workspace` 保存工作区授权，该授权涵盖此工作区的所有远程 Embedding 模型和 Endpoint。MCP 索引配置与索引操作也可以使用相同的模型引用。
 
 ### Endpoint 与认证
 
@@ -163,7 +168,7 @@ Bearer HTTP 模型在索引和查询时均支持 `--api-key`（包括 CLI 将请
 2. 工作区中加密保存的 API Key
 3. `apiKeyEnv` 指定的环境变量（从运行 zg 的进程环境读取；server 模式下从 daemon 自身环境读取）
 
-凭据保存策略与 Qwen 一致：`zg --index` 传入的 `--api-key` 会加密保存在工作区（`.zvec-grep/manifest.json` 与 `.zvec-grep/credentials.key`），查询时传入的 `--api-key` 仅对本次执行生效，不会保存。通过 `apiKeyEnv` 认证时只保存变量名，不保存密钥。由于 `http/` 模型不属于内置 Provider，`providers.<provider>.apiKey` 和 `ZVEC_GREP_API_KEY` 等通用环境变量不会生效。不要把密钥放入 Endpoint URL。
+凭据保存策略与 Qwen 一致：`zg --index` 传入的 `--api-key` 会加密保存在工作区（`.zvec-grep/manifest.json` 与 `.zvec-grep/credentials.key`），查询时传入的 `--api-key` 仅对本次执行生效，不会保存。通过 `apiKeyEnv` 认证时不会保存密钥。由于 `http/` 模型不属于内置 Provider，`providers.<provider>.apiKey` 和 `ZVEC_GREP_API_KEY` 等通用环境变量不会生效。不要把密钥放入 Endpoint URL。
 
 通过网关访问的服务可能需要额外的请求头，例如用于路由、调用方标识，或传递访问控制所需的服务令牌。可以用 `headers` 添加：
 
@@ -198,11 +203,15 @@ Bearer HTTP 模型在索引和查询时均支持 `--api-key`（包括 CLI 将请
 
 ### 已有索引
 
-模型定义和解析后的 Endpoint 会随索引保存。修改或删除全局条目不会静默改变已有索引的向量空间；搜索与刷新沿用保存的定义，daemon 重启后也是如此。Bearer 凭据继续按显式 `--api-key`、工作区加密保存的密钥和已保存 `apiKeyEnv` 变量的顺序解析。
+模型定义和解析后的 Endpoint 会随索引保存。修改或删除全局条目不会静默改变已有索引的向量空间；CLI 搜索与刷新沿用保存的定义，daemon 重启后也是如此。
 
-这适用于所有已保存的模型字段，包括限制、超时、请求格式和认证设置。如需更改任何已保存字段或 Endpoint，请修改全局条目并显式重建。通过 `--api-key` 更新密钥或更改同一 `apiKeyEnv` 环境变量的值时无需重建；更改 `auth` 或已保存的 `apiKeyEnv` 变量名则需要重建。如果工作区已通过 `--api-key` 保存了密钥，重建后仍会保留该密钥并优先于 `apiKeyEnv` 使用；如需替换，请在索引时传入新的 `--api-key`。
+使用该模型的 MCP 请求和 watcher 更新还要求已保存的 Endpoint 与全局条目中的 Endpoint 一致。如果删除全局条目或更改其 Endpoint，这些操作会被拒绝，直到全局条目重新指向已保存的 Endpoint，或针对新 Endpoint 重建索引。
 
-`headers` 是例外：每次运行都从全局条目读取，不随索引保存。因此只要 Endpoint 不变，修改后无需重建即可生效；删除全局条目后也不再发送。模型配置了请求头时，`zg --config model set <model> --endpoint <url>` 不会将其切换到其他 Endpoint；请在配置文件中同时修改 Endpoint 和请求头。
+如需更改 Endpoint 或已保存的模型字段（例如限制、超时、请求格式或 `auth`），请修改全局条目并显式重建。
+
+`apiKeyEnv` 和 `headers` 是例外：zg 每次运行都从当前全局条目读取这两项，并且只用于发往该条目所配置 Endpoint 的请求。只要 Endpoint 不变，修改其中任意一项都无需重建即可生效；删除全局条目后，两者都不再使用。模型配置了请求头时，`zg --config model set <model> --endpoint <url>` 不会将其切换到其他 Endpoint；请在配置文件中同时修改 Endpoint 和请求头。
+
+更换 API Key 本身同样无需重建。通过 `--api-key` 保存的密钥优先于 `apiKeyEnv`，针对同一 Endpoint 重建时会保留；如需替换，请在索引时传入新的 `--api-key`。针对其他 Endpoint 重建时不会复用已保存的密钥，请为新 Endpoint 传入 `--api-key`，或在全局条目中设置该 Endpoint 和 `apiKeyEnv`。
 
 ```bash
 zg --index --rebuild --embedding http/my-embedding --allow-remote

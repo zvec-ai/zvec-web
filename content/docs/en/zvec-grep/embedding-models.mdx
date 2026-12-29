@@ -135,14 +135,19 @@ Merge the following entry into `~/.zvec-grep/config.json` (on Windows, `%USERPRO
 }
 ```
 
-Select it with the existing CLI options:
+Index the current workspace with this model:
 
 ```bash
 zg --index --embedding http/my-embedding --allow-remote
+```
+
+Optionally, make it the global default for future indexes. This does not change existing indexes:
+
+```bash
 zg --config model set http/my-embedding --default
 ```
 
-HTTP services require content-transfer authorization even on localhost. For a remembered workspace grant, use `zg --auth grant --capability embedding --scope workspace --embedding http/my-embedding`. The same model reference is available to MCP index setup and indexing.
+HTTP services require content-transfer authorization even on localhost. For a remembered workspace grant, use `zg --auth grant --capability embedding --scope workspace`. The grant covers all remote embedding models and endpoints for the workspace. The same model reference is available to MCP index setup and indexing.
 
 ### Endpoint and authentication
 
@@ -163,7 +168,7 @@ Bearer HTTP models honor `--api-key` for both indexing and queries, including wh
 2. Encrypted API key saved in the workspace
 3. Environment variable named by `apiKeyEnv` (read from the process running zg, or from the daemon's own environment in server mode)
 
-Credential persistence matches Qwen: `--api-key` supplied during `zg --index` is saved encrypted in the workspace (`.zvec-grep/manifest.json` with `.zvec-grep/credentials.key`), while `--api-key` supplied on a query is temporary for that run and is not saved. When authenticating through `apiKeyEnv`, only the variable name is saved, not the secret. Because `http/` models do not belong to a built-in provider, `providers.<provider>.apiKey` and generic environment variables such as `ZVEC_GREP_API_KEY` do not apply. Do not put keys in the endpoint URL.
+Credential persistence matches Qwen: `--api-key` supplied during `zg --index` is saved encrypted in the workspace (`.zvec-grep/manifest.json` with `.zvec-grep/credentials.key`), while `--api-key` supplied on a query is temporary for that run and is not saved. When authenticating through `apiKeyEnv`, the secret is not saved. Because `http/` models do not belong to a built-in provider, `providers.<provider>.apiKey` and generic environment variables such as `ZVEC_GREP_API_KEY` do not apply. Do not put keys in the endpoint URL.
 
 Services behind a gateway may need extra request headers, for example for routing, attribution, or an access service token. Add them with `headers`:
 
@@ -198,11 +203,15 @@ All numeric limits must be positive. Control indexing concurrency with `--embedd
 
 ### Existing indexes
 
-The model definition and resolved endpoint are saved with the index. Editing or removing the global model entry does not silently change an existing index's embedding space; searches and refreshes use the saved definition, including after a daemon restart. Bearer credentials continue to resolve from an explicit `--api-key`, the workspace's encrypted key, or the saved `apiKeyEnv` variable.
+The model definition and resolved endpoint are saved with the index. Editing or removing the global model entry does not silently change an existing index's embedding space; CLI searches and refreshes use the saved definition, including after a daemon restart.
 
-This applies to every saved model field, including limits, timeout, request format, and authentication settings. To change any saved field or the endpoint, update the global entry and rebuild explicitly. Updating the secret via `--api-key` or changing the value of the same `apiKeyEnv` variable does not require a rebuild; changing `auth` or the saved `apiKeyEnv` name does. If the workspace already has a key saved via `--api-key`, that saved key is carried across rebuilds and takes precedence over `apiKeyEnv`; pass a new `--api-key` when indexing to replace it.
+MCP requests and watcher updates that use the model also require the saved endpoint to match the one in the global entry. If you remove the entry or change its endpoint, they are rejected until the entry points to the saved endpoint again or you rebuild the index for the new endpoint.
 
-`headers` are the exception: they are read from the global entry on each run and are not saved with the index, so edits take effect without a rebuild as long as the endpoint stays the same, and removing the global entry stops sending them. When a model has headers, `zg --config model set <model> --endpoint <url>` does not switch it to a different endpoint; edit the endpoint and headers together in the configuration file.
+To change the endpoint or a saved model field, such as limits, timeout, request format, or `auth`, update the global entry and rebuild explicitly.
+
+`apiKeyEnv` and `headers` are the exceptions. zg reads both from the current global entry on each run and uses them only for requests to the endpoint configured there. While the endpoint stays the same, changes to either take effect without a rebuild. If you remove the global entry, zg uses neither. When a model has headers, `zg --config model set <model> --endpoint <url>` does not switch it to a different endpoint; edit the endpoint and headers together in the configuration file.
+
+Changing the API key itself does not require a rebuild either. A key saved via `--api-key` takes precedence over `apiKeyEnv` and is kept when you rebuild for the same endpoint; pass a new `--api-key` when indexing to replace it. A rebuild for a different endpoint does not reuse the saved key. Pass `--api-key` for the new endpoint, or set the endpoint and `apiKeyEnv` in the global entry.
 
 ```bash
 zg --index --rebuild --embedding http/my-embedding --allow-remote
