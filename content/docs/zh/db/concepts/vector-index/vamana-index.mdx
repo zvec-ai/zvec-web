@@ -1,0 +1,62 @@
+---
+title: Vamana 索引
+description: 对比 Vamana 与 HNSW，并配置 Vamana 内存图索引和向量量化。
+---
+
+import { CodeExampleLinkButton, PythonLinkButton } from '@/components/LinkButton';
+
+Vamana 是一种单层图结构的近似最近邻索引，整个图常驻内存。[DiskANN](../diskann-index/) 索引同样基于 Vamana 图，但图和向量数据按需从磁盘读取。如果索引可以完全放进内存，并且关注查询延迟，可以在实际数据上对比 Vamana 和 [HNSW](../hnsw-index/)。
+
+## 与 HNSW 的对比
+
+两者都是图式近似最近邻索引，主要区别在于图的层数和邻居的筛选方式。
+
+| 对比维度 | Zvec Vamana | Zvec HNSW |
+| --- | --- | --- |
+| 图结构 | 只有一层有向图，限制每个节点的最大出边数 | 多层图；上层稀疏，用于快速导航，底层稠密，用于精细搜索 |
+| 查询过程 | 从入口点出发，始终在同一张图上搜索 | 先在上层逐层向下逼近目标区域，再在底层精细搜索 |
+| 邻居筛选 | 使用带 `alpha` 参数的 `RobustPrune` 剪枝 | 使用倾向于保留多样化连接的启发式选择 |
+| 主要构建参数 | `max_degree`、`search_list_size`、`alpha`、`two_pass_build` | `m`、`ef_construction` |
+| 图的内存开销 | 没有上层连接，但总大小仍取决于出边数 | 除底层连接外，还要存储上层连接 |
+
+**如何选择：** 建议先以 HNSW 作为通用基线。如果你希望直接控制剪枝强度，或者更倾向单层图结构，再评估 Vamana。单层图并不一定更省内存或更快：出边数更多、搜索范围更大或者启用两轮建图，都可能抵消单层结构带来的优势。
+
+对比时请在**相同目标召回率**下进行，并保持距离度量和向量编码一致，同时测量建图耗时、查询延迟或 QPS，以及总内存。`m` 和 `max_degree` 取相同的值，并不代表两个图的结构相同。
+
+## 构建参数
+
+<div className="flex flex-row flex-wrap gap-3 items-center">
+  <CodeExampleLinkButton url="../../../collections/create/schema/#vamana-example" label="代码示例" />
+  <PythonLinkButton url="/api-reference/python/params/#zvec.model.param.VamanaIndexParam" label="Python API 参考" />
+</div>
+
+在向量字段上设置 `zvec.VamanaIndexParam`。Vamana 支持 `IP`（默认）、`L2` 和 `COSINE` 三种距离度量。
+
+| 参数 | 默认值 | 说明 |
+| --- | --- | --- |
+| `metric_type` | `IP` | 比较向量时使用的距离度量，根据 Embedding 模型选择。 |
+| `max_degree` | `64` | 每个节点的最大出边数。出边越多，召回率通常越高，但图索引更大、构建更慢。 |
+| `search_list_size` | `100` | 建图时的候选列表大小，作用类似于 HNSW 的 `ef_construction`。列表越大，建图时考察的邻居越多，图的质量越好，构建也越慢。 |
+| `alpha` | `1.2` | `RobustPrune` 的剪枝系数。大于 1 时会保留更多较远的边，有助于提高召回率。 |
+| `two_pass_build` | `True` | 是否进行第二轮建图。第一轮固定使用 `alpha=1.0`，第二轮再按配置的 `alpha` 重新剪枝。关闭后可以缩短构建时间，但需要重新验证召回率。 |
+| `saturate_graph` | `False` | 开启后，如果剪枝后节点的邻居数未达到 `max_degree`，会用剩余候选补齐。仅在 `alpha > 1` 时生效。 |
+| `quantize_type` | `UNDEFINED` | 向量量化方式。可选 `FP16`、`INT8`、`INT4` 或[均匀量化](../quantization/scalar-quantization/#均匀量化)，默认不启用量化。 |
+
+## 查询参数
+
+<div className="flex flex-row flex-wrap gap-3 items-center">
+  <CodeExampleLinkButton url="../../../data-operations/query/single-vector/#vamana-example" label="代码示例" />
+  <PythonLinkButton url="/api-reference/python/params/#zvec.model.param.VamanaQueryParam" label="Python API 参考" />
+</div>
+
+通过 `zvec.Query` 的 `param` 传入 `zvec.VamanaQueryParam`。建议先在有代表性的查询上调整 `ef_search`，效果不够时再考虑修改构建参数并重建索引。
+
+| 参数 | 默认值 | 说明 |
+| --- | --- | --- |
+| `ef_search` | `200` | 查询时的候选列表大小，实际生效范围为 1 到 2048。增大通常能提高召回率，但会增加延迟。 |
+| `is_using_refiner` | `False` | 开启后，用原始向量重新计算候选结果的分数，以提高精度。适用于启用了量化的索引。 |
+| `scale_factor` | `0.0` | 精排候选数量，仅在 `is_using_refiner=True` 时生效。默认 `0.0` 表示取 `topk` 和 `ef_search` 中的较大值；设为正数 `n` 时，按 `topk × n` 向下取整请求数量，小于 1 的值按 1 处理。 |
+
+## 只读查询
+
+如果只需要 ID 和分数，可以通过 `CollectionOption(read_only=True)` 只读打开集合，查询时不设置过滤条件，并传入 `output_fields=[]` 和 `include_vector=False`。满足这些条件的单分段 HNSW 或 Vamana 查询会走快路径，其他查询自动走通用路径。
