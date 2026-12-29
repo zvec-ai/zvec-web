@@ -5,23 +5,23 @@ description: Compare Vamana with HNSW and configure its in-memory graph index an
 
 import { CodeExampleLinkButton, PythonLinkButton } from '@/components/LinkButton';
 
-Vamana is a single-layer graph index for approximate nearest neighbor search. Zvec's **Vamana** index searches the graph in memory, whereas [DiskANN](../diskann-index/) uses a Vamana graph but reads graph and vector data from disk on demand. Evaluate Vamana alongside [HNSW](../hnsw-index/) when the index fits in memory and query latency matters.
+Vamana is a single-layer graph index for approximate nearest neighbor search that keeps the whole graph in memory. The [DiskANN](../diskann-index/) index is also built on a Vamana graph, but reads the graph and vector data from disk on demand. If the index fits in memory and query latency matters, evaluate Vamana against [HNSW](../hnsw-index/) on your own data.
 
 ## Vamana vs. HNSW
 
-Both are graph-based ANN indexes. Their main difference is how they organize navigation and select edges.
+Both are graph-based ANN indexes. They differ mainly in the number of graph layers and in how neighbors are selected.
 
 | Aspect | Vamana in Zvec | HNSW in Zvec |
 | --- | --- | --- |
-| Graph structure | One directed graph with bounded outgoing degree | Multiple layers; sparse upper layers guide navigation to a dense base layer |
-| Query navigation | Starts from an entry point and searches the same graph throughout | Greedily descends upper layers, then searches a candidate list at the base layer |
-| Neighbor selection | `RobustPrune` with an explicit `alpha` parameter | A neighbor-selection heuristic that favors diverse connections at each layer |
-| Main build knobs | `max_degree`, `search_list_size`, `alpha`, `two_pass_build` | `m`, `ef_construction` |
-| Graph overhead | No upper-layer links, but size still depends on degree | Stores upper-layer links in addition to base-layer links |
+| Graph structure | A single directed graph with a bounded number of outgoing edges per node | Multiple layers; sparse upper layers for fast navigation and a dense base layer for fine-grained search |
+| Query navigation | Starts from an entry point and searches the same graph throughout | Descends through the upper layers to approach the target region, then searches the base layer in detail |
+| Neighbor selection | `RobustPrune` with an explicit `alpha` parameter | A heuristic that favors diverse connections |
+| Main build parameters | `max_degree`, `search_list_size`, `alpha`, `two_pass_build` | `m`, `ef_construction` |
+| Graph memory overhead | No upper-layer links, but total size still depends on the out-degree | Stores upper-layer links in addition to base-layer links |
 
-**How to choose:** Use HNSW as a general-purpose baseline. Evaluate Vamana when you want explicit control over pruning and a single-layer graph. A single layer does not guarantee lower memory or faster queries: a higher degree, wider search, or two-pass construction can offset that advantage.
+**How to choose:** Start with HNSW as a general-purpose baseline. Evaluate Vamana if you want direct control over pruning strength or prefer a single-layer graph. A single layer does not guarantee lower memory or faster queries: a higher out-degree, a wider search, or two-pass construction can offset the advantage of the simpler structure.
 
-Compare both indexes at the **same target recall**, with the same distance metric and vector encoding. Measure build time, query latency or QPS, and total memory; equal values of `m` and `max_degree` do not imply equivalent graphs.
+Compare both at the **same target recall**, with the same distance metric and vector encoding. Measure build time, query latency or QPS, and total memory. Equal values of `m` and `max_degree` do not imply equivalent graph structures.
 
 ## Build Parameters
 
@@ -30,17 +30,17 @@ Compare both indexes at the **same target recall**, with the same distance metri
   <PythonLinkButton url="/api-reference/python/params/#zvec.model.param.VamanaIndexParam" label="Python API Reference" />
 </div>
 
-Set `zvec.VamanaIndexParam` on the vector field. Vamana supports `IP` (default), `L2`, and `COSINE`. The uniform unsigned quantizers require `L2` and a dense `VECTOR_FP32` field.
+Set `zvec.VamanaIndexParam` on the vector field. Vamana supports the `IP` (default), `L2`, and `COSINE` metrics.
 
 | Parameter | Default | Description |
 | --- | --- | --- |
 | `metric_type` | `IP` | Distance metric used to compare vectors. Choose based on your embedding model. |
-| `max_degree` | `64` | Maximum number of outgoing neighbors per node. More edges can improve recall but increase graph size and build time. |
-| `search_list_size` | `100` | Candidate list size during graph construction. A larger list lets the builder consider more neighbors. |
-| `alpha` | `1.2` | Controls how aggressively graph edges are pruned. |
-| `two_pass_build` | `True` | Runs a second graph construction pass. Disabling it can save build time; check the effect on recall. |
-| `saturate_graph` | `False` | Fills remaining neighbor slots from available candidates after pruning when `alpha > 1`. |
-| `quantize_type` | `UNDEFINED` | Vector quantization. Use `FP16`, `INT8`, `INT4`, or one of the [uniform unsigned types](../quantization/scalar-quantization/), or leave quantization off. |
+| `max_degree` | `64` | Maximum number of outgoing edges per node. More edges usually improve recall, but make the graph larger and slower to build. |
+| `search_list_size` | `100` | Candidate list size during graph construction, similar to `ef_construction` in HNSW. A larger list lets the builder consider more neighbors, which improves graph quality at the cost of build time. |
+| `alpha` | `1.2` | Pruning factor used by `RobustPrune`. Values greater than 1 keep more long-range edges, which helps recall. |
+| `two_pass_build` | `True` | Runs a second construction pass. The first pass always uses `alpha=1.0`; the second pass re-prunes with the configured `alpha`. Disabling it shortens build time, but re-check recall. |
+| `saturate_graph` | `False` | When enabled, fills a node's remaining neighbor slots up to `max_degree` with leftover candidates after pruning. Takes effect only when `alpha > 1`. |
+| `quantize_type` | `UNDEFINED` | Vector quantization. Use `FP16`, `INT8`, `INT4`, or [uniform quantization](../quantization/scalar-quantization/#uniform-quantization), or leave quantization off (default). |
 
 ## Query Parameters
 
@@ -49,14 +49,14 @@ Set `zvec.VamanaIndexParam` on the vector field. Vamana supports `IP` (default),
   <PythonLinkButton url="/api-reference/python/params/#zvec.model.param.VamanaQueryParam" label="Python API Reference" />
 </div>
 
-Pass `zvec.VamanaQueryParam` as `param` to `zvec.Query`. Start by tuning `ef_search` on representative queries before rebuilding the graph with different build parameters.
+Pass `zvec.VamanaQueryParam` as `param` to `zvec.Query`. Tune `ef_search` on representative queries first; only change build parameters and rebuild the index if that is not enough.
 
 | Parameter | Default | Description |
 | --- | --- | --- |
-| `ef_search` | `200` | Search-time candidate list size. Increasing it usually improves recall at the cost of latency. |
-| `is_using_refiner` | `False` | Re-scores candidates from a quantized dense index to improve result accuracy. |
-| `scale_factor` | `0.0` | When refinement is enabled, `0.0` uses the larger of `topk` and `ef_search` as the candidate budget. A positive value sets the budget relative to `topk`, with at least `topk` candidates requested. |
+| `ef_search` | `200` | Search-time candidate list size, clamped to the range 1 to 2048. Increasing it usually improves recall at the cost of latency. |
+| `is_using_refiner` | `False` | Re-scores candidates with the original vectors to improve accuracy. Useful when quantization is enabled. |
+| `scale_factor` | `0.0` | Number of candidates to refine, effective only when `is_using_refiner=True`. The default `0.0` uses the larger of `topk` and `ef_search`. A positive value `n` requests `topk × n` candidates, rounded down; values below 1 are treated as 1. |
 
 ## Read-Only Queries
 
-If you only need IDs and scores, open the collection with `CollectionOption(read_only=True)` and query without a filter, with `output_fields=[]` and `include_vector=False`. Eligible single-segment HNSW and Vamana queries can use a faster path; other queries automatically use the general path.
+If you only need IDs and scores, open the collection with `CollectionOption(read_only=True)`, query without a filter, and pass `output_fields=[]` and `include_vector=False`. Single-segment HNSW and Vamana queries that meet these conditions use a faster path; other queries fall back to the general path.

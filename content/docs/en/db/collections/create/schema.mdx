@@ -390,7 +390,7 @@ const vectorSchema: ZVecVectorSchema = {  // [!code highlight]
 
 <Accordion title="Vamana Index Example" id="vamana-example">
 
-Use `VamanaIndexParam()` to configure a [Vamana index](../../../concepts/vector-index/vamana-index/). Uniform UINT4 requires a dense FP32 field with L2 distance. After inserting data, call `collection.optimize()` to train and build the quantized index.
+Use `VamanaIndexParam()` to configure a [Vamana index](../../../concepts/vector-index/vamana-index/). This example enables [uniform quantization](../../../concepts/vector-index/quantization/scalar-quantization/#uniform-quantization) with `UNIFORM_UINT4`, which requires a dense FP32 field with L2 distance. After inserting data, call `collection.optimize()` to train and build the quantized index.
 
 ```python tab="Python" title="Define a vector embedding" tab-group="code-demo"
 import zvec

@@ -390,7 +390,7 @@ const vectorSchema: ZVecVectorSchema = {  // [!code highlight]
 
 <Accordion title="Vamana 索引示例" id="vamana-example">
 
-使用 `VamanaIndexParam()` 配置 [Vamana 索引](../../../concepts/vector-index/vamana-index/)。均匀 UINT4 要求使用 L2 距离的稠密 FP32 字段。写入数据后，调用 `collection.optimize()` 训练并构建量化索引。
+使用 `VamanaIndexParam()` 配置 [Vamana 索引](../../../concepts/vector-index/vamana-index/)。本示例通过 `UNIFORM_UINT4` 开启[均匀量化](../../../concepts/vector-index/quantization/scalar-quantization/#均匀量化)，要求使用 L2 距离的稠密 FP32 字段。写入数据后，调用 `collection.optimize()` 训练并构建量化索引。
 
 ```python tab="Python" title="定义向量 embedding" tab-group="code-demo"
 import zvec

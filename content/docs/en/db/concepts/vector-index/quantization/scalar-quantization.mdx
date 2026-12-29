@@ -1,41 +1,36 @@
 ---
 title: Scalar Quantization (SQ)
-description: Configure FP16, INT8, INT4, or uniform UINT4/UINT7/UINT8 scalar quantization.
+description: Configure FP16, INT8, INT4, or uniform quantization (UNIFORM_UINT4/UINT7/UINT8).
 ---
 
 import { CodeExampleLinkButton, PythonLinkButton, NodeJSLinkButton } from '@/components/LinkButton';
 
-Scalar Quantization (SQ) reduces the precision of each vector dimension independently. FP16 uses a smaller floating-point representation, while INT8 and INT4 use integer quantization. Unlike [Product Quantization (PQ)](../product-quantization/), SQ encodes individual dimensions rather than groups of dimensions.
+Scalar Quantization (SQ) reduces the precision of each vector dimension independently: FP16 switches to a shorter floating-point format, while the other types encode dimensions as integers. Unlike [Product Quantization (PQ)](../product-quantization/), which encodes groups of dimensions jointly, SQ always works dimension by dimension.
 
-## Quantization Types
+Zvec offers two kinds of SQ, distinguished by how the quantization parameters are determined:
+
+| Kind | Available types | Where the parameters come from | When the quantized index is built |
+| --- | --- | --- | --- |
+| [Per-vector quantization](#per-vector-quantization) | `FP16`, `INT8`, `INT4` | Computed for each vector separately | At insert time |
+| [Uniform quantization](#uniform-quantization) | `UNIFORM_UINT4`, `UNIFORM_UINT7`, `UNIFORM_UINT8` | Trained once from all vectors in the segment and shared | When `optimize()` is called |
+
+## Per-Vector Quantization
+
+Per-vector quantization encodes each vector independently as it is written, so the quantized data is ready for search immediately after insert. Enable any of the three types through `quantize_type` on `HnswIndexParam`, `VamanaIndexParam`, or `IVFIndexParam`.
 
 ### FP16 (Half-Precision Floating Point)
 
-Converts FP32 source vectors to 16-bit floating-point values, reducing the size of the vector representation at the cost of lower numerical precision. Measure recall and latency on your own data to assess whether FP16 meets your retrieval-quality requirements.
+Converts FP32 source vectors to 16-bit floating-point values. This halves the vector size with typically negligible precision loss. If you want compression without tuning or measuring recall loss, start with FP16.
 
 ### INT8 (8-Bit Integer Quantization)
 
-Converts FP32 source vectors to 8-bit integer values, reducing the size of the vector representation and memory bandwidth requirements. Quantization introduces approximation error; evaluate recall and latency when choosing INT8.
+Converts FP32 source vectors to 8-bit integers, with a separate scale for each vector. Compared with FP16, INT8 further reduces vector size and memory bandwidth, but the quantization error is more visible. Measure recall on your own data before adopting it.
 
 ### INT4 (4-Bit Integer Quantization)
 
-Converts FP32 source vectors to 4-bit integer values. INT4 uses fewer bits per dimension than INT8, but may introduce more quantization error. Consider it when memory is constrained, and validate its effect on recall and latency.
+Converts FP32 source vectors to 4-bit integers, again with a separate scale for each vector. INT4 shrinks vectors to one eighth of their FP32 size, but introduces the largest quantization error. Consider it when memory is tight and some recall loss is acceptable.
 
-## Uniform Unsigned Quantization
-
-In Zvec Python v0.9.0, `UNIFORM_UINT4`, `UNIFORM_UINT7`, and `UNIFORM_UINT8` use a range learned across the index segment, rather than scaling each vector separately as `INT4` and `INT8` do. These options support **dense `VECTOR_FP32` fields with `MetricType.L2` on HNSW and Vamana only**. They do not support random rotation.
-
-| `QuantizeType` | Representation |
-| --- | --- |
-| `UNIFORM_UINT4` | 16 levels; two 4-bit codes per byte |
-| `UNIFORM_UINT7` | 128 levels; one byte per dimension |
-| `UNIFORM_UINT8` | 256 levels; one byte per dimension |
-
-Set `quantize_type` on `HnswIndexParam` or `VamanaIndexParam` and call `collection.optimize()` after inserting data to train and build the quantized graph. New data can be searched before optimization, but it does not yet use that quantized graph. Use `UNIFORM_UINT4` to reduce the graph's vector footprint further, then measure whether increasing search breadth or enabling refinement recovers enough recall for your workload.
-
-See the [Vamana schema example](../../../../collections/create/schema/#vamana-example) for a uniform UINT4 configuration.
-
-## Enabling Quantization
+### Enabling Quantization
 
 <div className="flex flex-row flex-wrap gap-3 items-center">
   <CodeExampleLinkButton url="../../../../collections/create/schema/#hnsw-example" label="Code Example" />
@@ -47,11 +42,35 @@ Set `quantize_type` to `FP16`, `INT8`, or `INT4` in the index parameters passed 
 
 See the [HNSW schema example](../../../../collections/create/schema/#hnsw-example) for an INT8 configuration. Zvec manages the quantized representation alongside the original vectors; see [Storage Behavior](../#storage-behavior) for the storage and memory trade-offs.
 
-## Enabling Rotation
+### Enabling Rotation
 
 <div className="flex flex-row flex-wrap gap-3 items-center">
   <PythonLinkButton url="/api-reference/python/schema/#zvec.model.schema.VectorSchema" label="Python API Reference" />
   <NodeJSLinkButton url="/api-reference/nodejs/interfaces/ZVecVectorSchema" label="Node.js API Reference" />
 </div>
 
-When using `INT8` or `INT4` quantization, you can **set `enable_rotate=True` via the `quantizer_param` parameter in your index parameters** to enable rotation. This applies a random orthogonal rotation before quantization to distribute vector values more evenly across dimensions. It can reduce quantization error; measure the effect on recall with your own data. For PQ, this option enables learned [OPQ](../product-quantization/#enabling-rotation) instead.
+When using `INT8` or `INT4`, set `quantizer_param=QuantizerParam(enable_rotate=True)` in the index parameters to enable rotation. A random orthogonal rotation is applied to each vector before quantization, spreading values more evenly across dimensions and reducing quantization error. Measure the effect on recall with your own data. For PQ, the same option enables a learned [OPQ](../product-quantization/#enabling-rotation) rotation rather than a random one.
+
+## Uniform Quantization
+
+Uniform quantization maps the values of all vectors in a segment onto a fixed number of integer levels. Whereas INT8 and INT4 compute a scale for each vector, uniform quantization uses one scale shared by the whole segment, learned from all of its vectors during `optimize()`. The compression ratio is similar to INT8 and INT4; the differences are whether the parameters are stored per vector or shared across the segment, and whether the quantized index is built at insert time or during `optimize()`.
+
+Zvec currently implements uniform quantization with unsigned integer levels only, which is why every `QuantizeType` in this family carries a `UINT` prefix:
+
+| `QuantizeType` | Levels | Vector encoding |
+| --- | --- | --- |
+| `UNIFORM_UINT4` | 16 levels; training clips roughly the lowest and highest 1% of values | 4 bits per dimension; two codes packed per byte |
+| `UNIFORM_UINT7` | 128 levels | One byte per dimension |
+| `UNIFORM_UINT8` | 256 levels | One byte per dimension |
+
+These types are available in Zvec Python v0.9.0 and later, with the following restrictions:
+
+- Usable on **HNSW** and **Vamana** indexes only. Setting them on Flat, IVF, or DiskANN returns an error.
+- **`MetricType.L2`** only.
+- The field must be a dense **`VECTOR_FP32`**.
+- `enable_rotate` is not supported; combining it with uniform quantization returns an error.
+- Parameters are trained during `optimize()`. Data written before that can still be searched, but does not yet use the quantized index.
+
+Set `quantize_type` on `HnswIndexParam` or `VamanaIndexParam`, insert your data, then call `collection.optimize()` to train the parameters and build the quantized index. See the [Vamana schema example](../../../../collections/create/schema/#vamana-example) for a configuration.
+
+`UNIFORM_UINT4` is the most aggressive option. If recall falls short, first widen the search candidate pool (`ef` for HNSW or `ef_search` for Vamana) or enable refinement (`is_using_refiner=True`), then re-measure recall and latency.

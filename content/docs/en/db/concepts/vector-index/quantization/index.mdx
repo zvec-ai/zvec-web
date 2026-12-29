@@ -28,7 +28,7 @@ Zvec provides two families of quantization. **Scalar Quantization (SQ)** encodes
 
 | Type | Representation | Configuration and Examples |
 | --- | --- | --- |
-| [Scalar Quantization (SQ)](./scalar-quantization/) | Lower-precision values for each dimension | FP16, INT8, INT4, uniform UINT4/UINT7/UINT8, and optional random rotation for INT8/INT4 |
+| [Scalar Quantization (SQ)](./scalar-quantization/) | Lower-precision values for each dimension | Per-vector FP16, INT8, INT4 (INT8/INT4 support optional random rotation), and segment-wide uniform quantization (UINT4/UINT7/UINT8) |
 | [Product Quantization (PQ)](./product-quantization/) | Subvector codes from trained codebooks | PQ4, PQ8, optional OPQ, and IVF-PQ4 FastScan |
 
 Choose a quantization method based on your memory budget and retrieval-quality requirements, then measure recall and latency on representative data. See the pages above for configuration, SDK requirements, and examples.
