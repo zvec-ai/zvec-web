@@ -17,9 +17,19 @@ zg --install --target codex --yes
 zg --install --target claude --target cursor --yes
 ```
 
-Supported targets are `codex`, `claude`, `qwen`, `qoder`, `opencode`, `cursor`, `copilot`, `vscode`, `grok`, `pi`, `all`, and `auto`. The installer preserves configuration outside Zvec-Grep-managed blocks. Restart the agent or open a new session afterward.
+Supported targets are `codex`, `claude`, `qwen`, `qoder`, `opencode`, `cursor`, `copilot`, `vscode`, `grok`, `pi`, `omp`, `all`, and `auto`. The installer preserves configuration outside Zvec-Grep-managed blocks. Restart the agent or open a new session afterward.
 
 The default stdio connection manages the local service automatically; no Server setup is required.
+
+### Oh My Pi
+
+Run `zg --install --target omp --yes` to configure Oh My Pi. The alias `ohmypi` also works. Start a new session and check `/mcp list` for `zvec_grep`. The search tool appears as `mcp__zvec_grep_search`.
+
+The installer updates `~/.omp/agent/mcp.json` and the adjacent `AGENTS.md` by default. Set `OMP_PROFILE` to target a named profile. Pi and the default Oh My Pi profile both read `PI_CODING_AGENT_DIR`. Leave it unset when installing both so each uses its own directory.
+
+For authenticated HTTP, add `--mcp-transport http --mcp-token-env MY_TOKEN` and set `MY_TOKEN` in the environment that starts `omp`. The installer saves only the variable reference.
+
+To remove the integration, run `zg --uninstall --target omp --yes` with the same profile and directory settings. Keep the managed block in `AGENTS.md` until then so the installer can identify its server.
 
 ## Upgrade Existing Integrations
 

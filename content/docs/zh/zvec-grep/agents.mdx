@@ -17,9 +17,19 @@ zg --install --target codex --yes
 zg --install --target claude --target cursor --yes
 ```
 
-支持的目标包括 `codex`、`claude`、`qwen`、`qoder`、`opencode`、`cursor`、`copilot`、`vscode`、`grok`、`pi`、`all` 和 `auto`。安装器会保留 Zvec-Grep 管理块之外的配置。安装后请重启 Agent 或新建会话。
+支持的目标包括 `codex`、`claude`、`qwen`、`qoder`、`opencode`、`cursor`、`copilot`、`vscode`、`grok`、`pi`、`omp`、`all` 和 `auto`。安装器会保留 Zvec-Grep 管理块之外的配置。安装后请重启 Agent 或新建会话。
 
 默认 stdio 连接会自动管理本地服务，无需手动配置 Server。
+
+### Oh My Pi
+
+运行 `zg --install --target omp --yes` 接入 Oh My Pi，也可以使用别名 `ohmypi`。新建会话后，运行 `/mcp list` 确认列表中有 `zvec_grep`。搜索工具名为 `mcp__zvec_grep_search`。
+
+安装器默认更新 `~/.omp/agent/mcp.json` 和同目录的 `AGENTS.md`。设置 `OMP_PROFILE` 可以指定要接入的配置档。Pi 和 Oh My Pi 的默认配置都会读取 `PI_CODING_AGENT_DIR`。同时安装两者时，请取消设置该变量，让它们各自使用独立目录。
+
+如需使用带认证的 HTTP 连接，在安装命令后加上 `--mcp-transport http --mcp-token-env MY_TOKEN`，并在启动 `omp` 的环境中设置 `MY_TOKEN`。安装器只保存变量引用。
+
+卸载时，保持与安装时相同的配置档和目录设置，运行 `zg --uninstall --target omp --yes`。请保留 `AGENTS.md` 中的管理块，直到安装器据此识别并移除托管的服务。
 
 ## 升级已有接入
 
